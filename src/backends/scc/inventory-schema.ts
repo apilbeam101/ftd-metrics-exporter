@@ -11,7 +11,7 @@
  * §4.6.3). Deliberately not modeled: `connectorType`, `address`,
  * `deviceRoles`, `ftdLicenses`, the HA pair's own `haPairUid`/`haPairName`/
  * `haNodeType` and each node's `serial`/`softwareVersion`/`uidOnFmc`/
- * `status`, `uidOnFmc`'s sibling `deviceRecordOnFmc`, `fmcAccessPolicy`,
+ * `status`, `fmcAccessPolicy`,
  * `modelNumber`, `hardwareModel`, `deviceMaintenanceWindow` — see §4.6.3 for
  * why each was left out (mostly: duplicates data already exposed via
  * `/health/metrics`, or out of the scope decided for this pass).
@@ -33,6 +33,10 @@ export interface SccInventoryDeviceEntry {
   redundancyMode?: string;
   /** DESIGN.md §4.6.2: the FMC-side device-record UUID, confirmed live to be `devices/certificates`' join key on this backend — see device-inventory.ts's `uidOnFmc`. */
   uidOnFmc?: string;
+  /** Spec v1.23.0 marks `uidOnFmc` deprecated in favour of this; observed alongside `uidOnFmc` on every live FTD. `uid` is the same value as `uidOnFmc`. */
+  deviceRecordOnFmc?: { uid?: string; link?: string };
+  /** RFC 3339 `date-time` (observed as `...Z`); present only on RA VPN headends (confirmed live). */
+  raVpnCertificateExpiryDate?: string;
   softwareVersion?: string;
   serial?: string;
   ftdPerformanceTier?: string;

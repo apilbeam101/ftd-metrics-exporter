@@ -16,6 +16,21 @@ first item.
       author.
 - [ ] **Third-party SCC validation** — recruit at least one external SCC
       deployment; capture the outcome here.
+- [x] **Live-Grafana check of the SCC v1.23.0 dashboard changes** (DESIGN.md
+      §4.6.4) — done against a real Grafana 13.1.3 + Prometheus 3.13.2 on
+      real SCC data, in a non-headless browser: the "S2S tunnels per device"
+      table renders one row per device with Configured/Up/Down/Unknown
+      populated (after fixing a column-overflow defect), "Tunnels
+      configured/up/down/unknown" show real zeros on a healthy fleet, and
+      "RA VPN certificate expiry" renders expired certificates in red.
+      `FtdRaVpnCertificateExpiryImminent` fired in a real Prometheus.
+- [x] **Enable CodeQL default setup** (repository setting, not a file) --
+      enabled 2026-12-02 for `actions` and `javascript-typescript`. SECURITY.md
+      states it is in use; if it is ever disabled, re-enable it under Settings
+      > Code security > Code scanning before the next release.
+- [ ] **Confirm CI's `alerts` job ran `promtool test rules` green** on the new
+      `FtdRaVpnCertificate*` cases before releasing them; promtool is not
+      installed on the development machine, so only CI can run them.
 
 ## Stage 16 — live validation (soak tests)
 
@@ -146,7 +161,8 @@ rather than a handful of poll cycles.
       (with today's date) before tagging. `release.yml`'s `release` job
       extracts the section matching the pushed tag's version and fails if
       none exists — this is what makes the promotion a hard gate rather
-      than a habit to remember.
+      than a habit to remember. (The check now lives in `release.yml`'s
+      `verify` job, so a missing section fails before the image is pushed.)
       **v0.1.0 (2026-08-07)**: promoted; verified the extraction script
       directly against the file before pushing the tag.
       **v0.3.0 (2026-08-25)**: promoted, and rewrote the dashboard-fix "Fixed"
@@ -159,13 +175,14 @@ rather than a handful of poll cycles.
       **v0.1.0**: not re-run for this release — see the existing results
       log below from the pre-release live smoke test session (same day).
 - [x] `npm pack` output inspected by eye once before publishing (automated as
-      a CI tripwire in `release.yml`, but the tripwire itself is worth a
-      periodic manual sanity check) — no `.env`, no `data/`, no `.scratch/`,
+      a CI tripwire: `npm run pack:check` runs in `ci.yml`'s `fast` job on
+      every PR and again in `release.yml`'s `npm` job, but the tripwire itself
+      is worth a periodic manual sanity check) — no `.env`, no `data/`, no `.scratch/`,
       no fixtures with real data.
       **v0.1.0**: N/A this release — npm publishing is gated off
       (`vars.PUBLISH_NPM`) pending `NPM_TOKEN` setup, so the `npm` job
-      (and its `check-pack-allowlist.ts` step) didn't run. Revisit once npm
-      publishing is enabled.
+      (and its pack-allowlist step) didn't run. Since superseded: the same
+      check now runs on every PR in `ci.yml`.
       **v0.3.0 (2026-08-25)**: still gated off; inspected `npm pack` output
       by eye anyway since the same tarball was used to redeploy the Stage 16
       soak VM — 160 files, `dist/`, `example.env`, `README.md`, `LICENSE`,
@@ -193,10 +210,16 @@ rather than a handful of poll cycles.
       wanted later.
       **v0.3.0 (2026-08-25)**: same, still no secrets configured — confirmed
       unchanged from v0.1.0/v0.2.0, not a new failure.
+      **v0.4.3 (2026-10-26) onward**: the mirror step now succeeds (Docker Hub
+      credentials exist), but it is published at release time only --
+      `rebuild.yml` does not touch it, so its tags do not receive the monthly
+      base-image patches (SECURITY.md says so). Docker Hub tags are
+      v-prefixed (`v0.4.3`) while GHCR's are not (`0.4.3`). Adding the
+      mirror to `rebuild.yml` is an open follow-up.
 
 ## Quarterly
 
-- [ ] Confirm `rebuild.yml` and `scan.yml` have not been auto-disabled by
+- [ ] Confirm `rebuild.yml`, `scan.yml` and `secrets.yml` have not been auto-disabled by
       GitHub's 60-day scheduled-workflow inactivity rule — check the Actions
       tab for each workflow's last run. At a monthly cadence, two
       consecutively missed runs is enough to hit that window.

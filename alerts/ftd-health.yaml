@@ -398,6 +398,59 @@ groups:
             Site-to-site tunnel {{ $labels.tunnel_name }} on
             {{ $labels.device_name }} has been down for 10 minutes.
 
+  # ---------------------------------------------------------------------------
+  # RA VPN certificate expiry (SCC backend only -- the metric comes from SCC
+  # device inventory and is absent for devices that are not RA VPN headends,
+  # so these rules are silent on a fleet with none and on the FMC backend).
+  #
+  # `ts - time()` is the seconds remaining; an already-expired certificate is
+  # negative and stays under both thresholds, so the critical rule keeps firing
+  # after expiry instead of resolving. The two rules overlap by design (a
+  # certificate 3 days out matches both): the warning is the early heads-up,
+  # the critical one is the page, and an Alertmanager inhibit rule can mute
+  # the former while the latter fires. The dashboard's "RA VPN certificate
+  # expiry" panel uses the same 30-day and 7-day thresholds.
+  #
+  # The `max by` fold makes two overlapping scrape targets of one exporter
+  # collapse to one series per device instead of firing twice.
+  # ---------------------------------------------------------------------------
+  - name: ftd-ravpn-certificate
+    rules:
+      - alert: FtdRaVpnCertificateExpiringSoon
+        expr: >-
+          max by (device_uid, device_name)
+          (ftd_ravpn_certificate_expiry_timestamp_seconds) - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            FTD RA VPN certificate on {{ $labels.device_name }} expires in under
+            30 days
+          description: >-
+            The Secure Client (remote-access VPN) certificate on
+            {{ $labels.device_name }} expires in under 30 days. Query
+            ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="{{ $labels.device_name }}"}
+            - time() for the exact seconds remaining.
+      - alert: FtdRaVpnCertificateExpiryImminent
+        expr: >-
+          max by (device_uid, device_name)
+          (ftd_ravpn_certificate_expiry_timestamp_seconds) - time() < 7 * 86400
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            FTD RA VPN certificate on {{ $labels.device_name }} expires in under
+            7 days or has expired
+          description: >-
+            The Secure Client (remote-access VPN) certificate on
+            {{ $labels.device_name }} expires in under 7 days, or has already
+            expired -- remote-access VPN clients will fail to connect once it
+            does. Query
+            ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="{{ $labels.device_name }}"}
+            - time() for the exact seconds remaining (negative means expired).
+
   - name: ftd-chassis
     rules:
       - alert: FtdChassisPsuFailure

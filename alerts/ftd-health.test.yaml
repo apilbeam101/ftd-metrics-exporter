@@ -840,6 +840,112 @@ tests:
                 minutes.
 
   # ===========================================================================
+  # FtdRaVpnCertificateExpiringSoon / FtdRaVpnCertificateExpiryImminent
+  #
+  # The series value is an absolute Unix timestamp and promtool's time() is
+  # seconds since the start of the test, so a constant value of N seconds
+  # means "N seconds after test start" and the remaining time at eval_time T
+  # is N - T.
+  # ===========================================================================
+  - interval: 1m
+    name: RA VPN certificate rules fire at the right horizon and stay silent far from expiry
+    input_series:
+      # 10 days out: inside 30 days, outside 7 -> warning only.
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid="u1",device_name="ftd-1"}'
+        values: "864000+0x200"
+      # 4 days out: inside both -> warning and critical.
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid="u2",device_name="ftd-2"}'
+        values: "345600+0x200"
+      # 115 days out: silent.
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid="u3",device_name="ftd-3"}'
+        values: "10000000+0x200"
+    alert_rule_test:
+      # Both rules are still pending (their `for` has not elapsed).
+      - eval_time: 10m
+        alertname: FtdRaVpnCertificateExpiryImminent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: FtdRaVpnCertificateExpiringSoon
+        exp_alerts: []
+      # Critical `for: 15m` has elapsed for ftd-2 only.
+      - eval_time: 30m
+        alertname: FtdRaVpnCertificateExpiryImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              device_uid: u2
+              device_name: ftd-2
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-2 expires in under 7 days or has expired"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-2 expires in under 7 days, or has already expired -- remote-access VPN clients will fail to connect once it does. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-2"} - time() for the exact seconds remaining (negative means expired).'
+      # Warning `for: 1h` has elapsed for ftd-1 and ftd-2, never for ftd-3.
+      - eval_time: 90m
+        alertname: FtdRaVpnCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              device_uid: u1
+              device_name: ftd-1
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-1 expires in under 30 days"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-1 expires in under 30 days. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-1"} - time() for the exact seconds remaining.'
+          - exp_labels:
+              severity: warning
+              device_uid: u2
+              device_name: ftd-2
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-2 expires in under 30 days"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-2 expires in under 30 days. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-2"} - time() for the exact seconds remaining.'
+      # ftd-1 (10 days out) must never trip the critical rule.
+      - eval_time: 90m
+        alertname: FtdRaVpnCertificateExpiryImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              device_uid: u2
+              device_name: ftd-2
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-2 expires in under 7 days or has expired"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-2 expires in under 7 days, or has already expired -- remote-access VPN clients will fail to connect once it does. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-2"} - time() for the exact seconds remaining (negative means expired).'
+
+  - interval: 1m
+    name: RA VPN certificate critical rule keeps firing after the certificate has expired
+    input_series:
+      # Expired long before the test starts: remaining time is negative.
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid="u1",device_name="ftd-1"}'
+        values: "100+0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FtdRaVpnCertificateExpiryImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              device_uid: u1
+              device_name: ftd-1
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-1 expires in under 7 days or has expired"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-1 expires in under 7 days, or has already expired -- remote-access VPN clients will fail to connect once it does. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-1"} - time() for the exact seconds remaining (negative means expired).'
+
+  - interval: 1m
+    name: RA VPN certificate rules collapse two overlapping scrape targets into one alert
+    input_series:
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{job="a",instance="x:1",device_uid="u1",device_name="ftd-1"}'
+        values: "345600+0x60"
+      - series: 'ftd_ravpn_certificate_expiry_timestamp_seconds{job="b",instance="y:1",device_uid="u1",device_name="ftd-1"}'
+        values: "345600+0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FtdRaVpnCertificateExpiryImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              device_uid: u1
+              device_name: ftd-1
+            exp_annotations:
+              summary: "FTD RA VPN certificate on ftd-1 expires in under 7 days or has expired"
+              description: 'The Secure Client (remote-access VPN) certificate on ftd-1 expires in under 7 days, or has already expired -- remote-access VPN clients will fail to connect once it does. Query ftd_ravpn_certificate_expiry_timestamp_seconds{device_name="ftd-1"} - time() for the exact seconds remaining (negative means expired).'
+
+  # ===========================================================================
   # FtdChassisPsuFailure
   # ===========================================================================
   - interval: 1m
@@ -884,3 +990,263 @@ tests:
       - eval_time: 15m
         alertname: FtdChassisPsuFailure
         exp_alerts: []
+
+  # BEGIN GENERATED TUNNEL COUNT TESTS
+  # ===========================================================================
+  # Dashboard VPN tunnel counts (promql_expr_test). These are the dashboard's
+  # own expressions, generated from dashboards/ftd-health.json with the Grafana
+  # variables replaced by ".+", so a drift between the two is caught by
+  # test/unit/dashboard-vpn-tunnel-and-cert-panels.test.ts. They count DISTINCT
+  # tunnels (by tunnel_id): a tunnel between two managed devices is reported
+  # from both ends but is one tunnel.
+  # ===========================================================================
+  - interval: 1m
+    name: Tunnel counts are distinct tunnels - two-ended, mixed-state, one-ended
+    input_series:
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t2",tunnel_name="two",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t2",tunnel_name="two",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t2",tunnel_name="two",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t2",tunnel_name="two",state="up"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t2",tunnel_name="two",state="down"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t2",tunnel_name="two",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t3",tunnel_name="three",state="up"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t3",tunnel_name="three",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t3",tunnel_name="three",state="unknown"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t3",tunnel_name="three",state="up"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t3",tunnel_name="three",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t3",tunnel_name="three",state="unknown"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t4",tunnel_name="four",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t4",tunnel_name="four",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t4",tunnel_name="four",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t5",tunnel_name="five",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t5",tunnel_name="five",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t5",tunnel_name="five",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t5",tunnel_name="five",state="up"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t5",tunnel_name="five",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t5",tunnel_name="five",state="unknown"}'
+        values: "1+0x5"
+    promql_expr_test:
+      # 5 distinct tunnels (t1..t5), though there are 9 per-device reports
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 5
+      # up = every reporting end up: t1 and t4
+      - expr: 'sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 2
+      # down = any end down: t2
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # unknown = configured - up - down: t3 and t5
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 2
+      # overview stat equals the down stat
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # per-device table: identified devices only -- the <unknown> far end (device c) is not listed, its tunnels are already on the named devices
+      - expr: 'sum by (device_uid, device_name, state) (max by (device_uid, device_name, tunnel_id, tunnel_name, state) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",device_name!="<unknown>"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device_name="ftd-a", device_uid="a", state="up"}'
+            value: 4
+          - labels: '{device_name="ftd-a", device_uid="a", state="down"}'
+            value: 0
+          - labels: '{device_name="ftd-a", device_uid="a", state="unknown"}'
+            value: 0
+          - labels: '{device_name="ftd-b", device_uid="b", state="up"}'
+            value: 1
+          - labels: '{device_name="ftd-b", device_uid="b", state="down"}'
+            value: 1
+          - labels: '{device_name="ftd-b", device_uid="b", state="unknown"}'
+            value: 1
+
+  - interval: 1m
+    name: A down far end that SCC cannot name still counts as down and still appears in the not-up list
+    input_series:
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="c",device_name="<unknown>",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+    promql_expr_test:
+      # the tunnel is down because one end says so
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # and it is not counted as up
+      - expr: 'sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 0
+      # not-up lists the nameless far end, so a down count is never a number with no row
+      - expr: 'ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state!="up"} == 1'
+        eval_time: 2m
+        exp_samples:
+          - labels: '{__name__="ftd_s2s_tunnel_state", device_name="<unknown>", device_uid="c", instance="x:1", job="ftd-metrics", state="down", tunnel_id="t1", tunnel_name="one"}'
+            value: 1
+      # per-device table lists only the identified device
+      - expr: 'sum by (device_uid, device_name, state) (max by (device_uid, device_name, tunnel_id, tunnel_name, state) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",device_name!="<unknown>"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: '{device_name="ftd-a", device_uid="a", state="up"}'
+            value: 1
+          - labels: '{device_name="ftd-a", device_uid="a", state="down"}'
+            value: 0
+          - labels: '{device_name="ftd-a", device_uid="a", state="unknown"}'
+            value: 0
+
+  - interval: 1m
+    name: Tunnel counts show a real 0 down (not empty) when tunnels exist and all are up
+    input_series:
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="b",device_name="ftd-b",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+    promql_expr_test:
+      # one distinct tunnel reported from two ends
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # up
+      - expr: 'sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # down is 0, not empty
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 0
+      # unknown is 0
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 0
+      # overview down stat is 0, not empty
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 0
+
+  - interval: 1m
+    name: Tunnel counts are empty (not 0) when there are no tunnels at all
+    input_series:
+      - series: 'ftd_cpu_usage_ratio{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",component="system"}'
+        values: "0.1+0x5"
+    promql_expr_test:
+      # configured
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+      # down
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+      # unknown
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"})) - sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+
+  - interval: 1m
+    name: Tunnel counts do not double-count two overlapping scrape targets
+    input_series:
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="x:1",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="y:2",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="up"}'
+        values: "1+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="y:2",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="down"}'
+        values: "0+0x5"
+      - series: 'ftd_s2s_tunnel_state{job="ftd-metrics",instance="y:2",device_uid="a",device_name="ftd-a",tunnel_id="t1",tunnel_name="one",state="unknown"}'
+        values: "0+0x5"
+    promql_expr_test:
+      # one tunnel scraped twice
+      - expr: 'count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # up
+      - expr: 'sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="up"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      # down
+      - expr: 'sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~".+",instance=~".+",device_name=~".+",state="down"}))'
+        eval_time: 2m
+        exp_samples:
+          - labels: "{}"
+            value: 0

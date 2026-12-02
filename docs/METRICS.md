@@ -56,6 +56,7 @@ which has no equivalent inventory endpoint wired up.
 | `ftd_device_ha_role_info` | gauge | device_uid, device_name, node_name, node_type, role | Always 1. Informational; from SCC device inventory, one series per HA node. role carries active/standby (lowercased), or unknown. Only present for devices in an HA pair. node_name distinguishes the two peer nodes, which otherwise share device_uid and device_name (DESIGN.md §14.14). node_type carries primary/secondary (lowercased) - the same vocabulary ftd_ha_node_info uses for its own node_type label, so the two can be joined on (device_uid, node_type) to relate a node role to its other health-metrics series. |
 | `ftd_device_info` | gauge | device_uid, device_name, redundancy_mode, software_version, serial, performance_tier | Always 1. Informational; from SCC device inventory. redundancy_mode carries standalone/ha (lowercased), or unknown. software_version/serial/performance_tier are raw upstream passthrough values, empty string if absent. |
 | `ftd_device_status_info` | gauge | device_uid, device_name, config_state, conflict_detection_state, license_status, compliance_status | Always 1. Informational; from SCC device inventory. config_state/conflict_detection_state/license_status/compliance_status carry the lowercased upstream state, or unknown if absent or unrecognized. |
+| `ftd_ravpn_certificate_expiry_timestamp_seconds` | gauge | device_uid, device_name | Unix timestamp when the Secure Client (remote-access VPN) certificate installed on this device expires, from SCC device inventory. Omitted entirely for a device that is not a RA VPN headend — genuinely absent, not zero. Distinct from ftd_certificate_expiry_timestamp_seconds (the device-enrolled certificates). |
 
 ## Smart License status metrics (`ftd_license_*`, both backends)
 
@@ -82,8 +83,8 @@ independent of every other poll.
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `ftd_certificate_expiry_timestamp_seconds` | gauge | device_uid, device_name, cert_name, cert_type | Unix timestamp when this certificate component (cert_type: ca|identity) expires. Omitted entirely for a component reported NOT_APPLICABLE upstream (e.g. a self-signed certificate has no CA component) — genuinely absent, not zero. |
-| `ftd_certificate_status_info` | gauge | device_uid, device_name, cert_name, cert_type, status | Always 1. Informational; status carries the raw upstream deployment/availability state (lowercased), or unknown. Same omission rule as ftd_certificate_expiry_timestamp_seconds for a NOT_APPLICABLE component. |
+| `ftd_certificate_expiry_timestamp_seconds` | gauge | device_uid, device_name, cert_name, cert_type | Unix timestamp when this certificate component (cert_type: ca|identity) expires. Omitted entirely for a component reported NOT_APPLICABLE upstream (e.g. a self-signed certificate has no CA component) — genuinely absent, not zero — and for a NOT_AVAILABLE component (expiry could not be read; see ftd_certificate_status_info{status="not_available"}). |
+| `ftd_certificate_status_info` | gauge | device_uid, device_name, cert_name, cert_type, status | Always 1. Informational; status carries the raw upstream deployment/availability state (lowercased), or unknown. Omitted for a NOT_APPLICABLE component. status="not_available" marks a component whose expiry could not be read: it is the only series such a certificate has, so expiry-based alerts cannot see it. |
 
 ## Exporter self-metrics (`ftd_exporter_*`)
 

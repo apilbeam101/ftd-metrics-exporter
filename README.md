@@ -131,7 +131,7 @@ Every device metric is emitted per-device (`device_uid`, `device_name` labels), 
 | High availability | HA role (`ftd_ha_node_info`), HA node status | Only if HA-configured |
 | Remote-access VPN | active/inactive/peak-concurrent session counts | Only if RA VPN-configured |
 | Site-to-site VPN | per-tunnel state | Only if S2S tunnels exist |
-| Device inventory (`ftd_device_*`, SCC only) | `ftd_device_info` (identity + software version/serial/performance tier), `ftd_device_connectivity_up` — catches a fully `UNREACHABLE` device that vanishes from every other series, `ftd_device_status_info` (config sync/conflict/license/compliance state), `ftd_device_ha_role_info` (per-node active/standby role, HA pairs only) | On its own poll cadence, independent of the health poll — an HA failover's `ftd_device_ha_role_info` can lag up to one cadence behind real device state |
+| Device inventory (`ftd_device_*`, SCC only) | `ftd_device_info` (identity + software version/serial/performance tier), `ftd_device_connectivity_up` — catches a fully `UNREACHABLE` device that vanishes from every other series, `ftd_device_status_info` (config sync/conflict/license/compliance state), `ftd_device_ha_role_info` (per-node active/standby role, HA pairs only), `ftd_ravpn_certificate_expiry_timestamp_seconds` (Secure Client certificate expiry, RA VPN headends only) | On its own poll cadence, independent of the health poll — an HA failover's `ftd_device_ha_role_info` can lag up to one cadence behind real device state |
 | Smart License status (`ftd_license_*`, both backends) | registration/authorization state, eval usage/days-remaining, last sync/renewal | Fleet/manager-scoped — no `device_uid`/`device_name` labels |
 | Certificate status (`ftd_certificate_*`, both backends) | per-device, per-enrolled-certificate CA/identity expiry and status | Only for a component that actually exists (e.g. self-signed certs have no CA component) |
 | Exporter self-metrics (`ftd_exporter_*`) | `up`, `cache_age_seconds`, `poll_errors_total`, token refresh/reauth counts (FMC) | Yes |
@@ -140,7 +140,7 @@ Full metric names, types, labels, and descriptions: [docs/METRICS.md](docs/METRI
 
 ### Experimental metric groups
 
-**Chassis, HA, and RA/S2S VPN metrics are experimental in v1, on both backends.** Their field names come from Cisco's documentation only and have never been observed populated with real chassis/HA/VPN data on either SCC or standalone FMC. These groups' metric names and labels **may change in a minor release**, unlike the CPU/memory/disk/interface metrics, which are stable. If you have hardware or configurations that would let you validate one of these groups against a real device, see [CONTRIBUTING.md's fixture-contribution workflow](CONTRIBUTING.md#contributing-sanitized-fixtures-fmc-schema-unknowns).
+**Chassis, HA, and RA/S2S VPN metrics are experimental in v1, on both backends.** Their field names come from Cisco's documentation. Chassis, RA VPN and S2S VPN data have since been observed populated on SCC (HA on a real HA pair), and are still unobserved populated on standalone FMC. These groups' metric names and labels **may change in a minor release**, unlike the CPU/memory/disk/interface metrics, which are stable. If you have hardware or configurations that would let you validate one of these groups against a real device, see [CONTRIBUTING.md's fixture-contribution workflow](CONTRIBUTING.md#contributing-sanitized-fixtures-fmc-schema-unknowns).
 
 Running into a problem? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — covers common configuration, permissions, and reachability issues across all three deployment methods.
 
@@ -148,8 +148,8 @@ Running into a problem? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) �
 
 A Grafana dashboard and a set of Prometheus alerting rules ship with the exporter:
 
-- [dashboards/ftd-health.json](dashboards/ftd-health.json) — 37 panels across 8 rows, exporter health first. Import it as-is; it uses a `DS_PROMETHEUS` datasource variable rather than a hardcoded datasource uid.
-- [alerts/ftd-health.yaml](alerts/ftd-health.yaml) — 14 rules covering exporter health, staleness, resource pressure, interfaces, device connectivity (SCC), HA, VPN, and chassis PSUs.
+- [dashboards/ftd-health.json](dashboards/ftd-health.json) — 42 panels across 8 rows, exporter health first. Import it as-is; it uses a `DS_PROMETHEUS` datasource variable rather than a hardcoded datasource uid.
+- [alerts/ftd-health.yaml](alerts/ftd-health.yaml) — 16 rules covering exporter health, staleness, resource pressure, interfaces, device connectivity (SCC), HA, VPN, RA VPN certificate expiry (SCC), and chassis PSUs.
 
 Both assume Prometheus scrapes the exporter under the job name `ftd-metrics`. One rule (`FtdExporterAbsent`, the only one that can fire when the exporter process is dead) matches that job name explicitly — change it there if yours differs.
 

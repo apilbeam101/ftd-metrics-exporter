@@ -2,8 +2,8 @@
 
 Two artifacts ship with the exporter:
 
-- [dashboards/ftd-health.json](../dashboards/ftd-health.json) — a Grafana dashboard (uid `ftd-health`), 37 panels across 8 rows.
-- [alerts/ftd-health.yaml](../alerts/ftd-health.yaml) — 14 Prometheus alerting rules.
+- [dashboards/ftd-health.json](../dashboards/ftd-health.json) — a Grafana dashboard (uid `ftd-health`), 42 panels across 8 rows.
+- [alerts/ftd-health.yaml](../alerts/ftd-health.yaml) — 16 Prometheus alerting rules.
 
 Both are starting points. The thresholds in particular (85% CPU, 90% memory, 90% disk) are defaults, not universal truths — a device that legitimately runs hot under normal load needs its own threshold rather than a permanently-firing alert.
 
@@ -116,12 +116,14 @@ The rule bodies transfer verbatim; only the enclosing `groups:` key moves under 
 | `FtdInterfaceDown` | warning | A **named** interface is operationally down for 5m |
 | `FtdInterfaceErrors` | warning | A named interface reports input errors for 15m |
 | `FtdHaNotNormal` | critical | An HA node is in any state other than NORMAL for 5m |
-| `FtdS2sTunnelDown` | warning | A site-to-site tunnel is down for 10m |
+| `FtdS2sTunnelDown` | warning | A site-to-site tunnel is down for 10m. Per reporting end: a tunnel between two managed devices that is down at both ends alerts twice (once per device), while the dashboard counts it as one tunnel |
 | `FtdChassisPsuFailure` | critical | A chassis PSU reports input or output down for 5m |
+| `FtdRaVpnCertificateExpiringSoon` | warning | SCC only: an RA VPN headend's Secure Client certificate expires in under 30 days (1h) |
+| `FtdRaVpnCertificateExpiryImminent` | critical | SCC only: that certificate expires in under 7 days, or has already expired (15m) |
 
 `FtdExporterDown` and `FtdExporterAbsent` are **not** redundant, and neither should be deleted as duplicative. They cover disjoint failures: the first means "running, but upstream polls are failing"; the second means "not answering at all." Only the second can fire once the process dies, because every `ftd_*` series ceases to exist at that moment and an instant-vector comparison against a nonexistent series matches nothing. That distinction was found by killing a real exporter against a real Prometheus and watching the entire alert set go silent.
 
-The last three rules (`FtdHaNotNormal`, `FtdS2sTunnelDown`, `FtdChassisPsuFailure`) produce no results at all on a fleet with no HA pair, no VPN, and no chassis hardware. That is correct, not misconfiguration — those metric groups are genuinely absent rather than zero on devices without the capability ([DESIGN.md §4.8](DESIGN.md)). An always-silent rule there means "not applicable to this fleet."
+The HA, S2S-tunnel and chassis rules (`FtdHaNotNormal`, `FtdS2sTunnelDown`, `FtdChassisPsuFailure`) produce no results at all on a fleet with no HA pair, no VPN, and no chassis hardware. That is correct, not misconfiguration — those metric groups are genuinely absent rather than zero on devices without the capability ([DESIGN.md §4.8](DESIGN.md)). An always-silent rule there means "not applicable to this fleet."
 
 `FtdDeviceUnreachable` is a different kind of conditional: it produces no results on the **FMC backend** (which has no equivalent inventory endpoint wired up — [DESIGN.md §4.6.1](DESIGN.md)), not because of a device capability gap.
 

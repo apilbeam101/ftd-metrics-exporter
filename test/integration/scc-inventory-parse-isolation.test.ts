@@ -6,6 +6,7 @@ import { createSccAdapter } from '../../src/backends/scc/adapter.ts';
 import { Secret } from '../../src/config/secret.ts';
 import { createRealClock } from '../../src/http/clock.ts';
 import { createLogger } from '../../src/log/logger.ts';
+import { feedsHealthParseTracker } from '../../src/poller/poller.ts';
 import { startTestHttpServer } from '../unit/support/http-server.ts';
 import { createTestApp, createTestMetrics } from './support/harness.ts';
 
@@ -71,7 +72,7 @@ test('an inventory-only parse error does not misclassify a genuinely-empty, othe
     // parse error must not feed parseErrorTracker.
     onParseError: (error) => {
       parseErrorGroups.push(error.group);
-      if (error.group !== 'inventory') {
+      if (feedsHealthParseTracker(error)) {
         metrics.parseErrorTracker.record();
       }
       metrics.recorder.onParseError(error);

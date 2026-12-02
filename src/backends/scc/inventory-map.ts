@@ -1,5 +1,6 @@
 import type { DeviceInventoryEntry, DeviceInventoryHaNode } from '../../domain/device-inventory.ts';
 import type { MapResult, ParseError } from '../../domain/diagnostics.ts';
+import { parseRfc3339Timestamp } from '../shared/certificate-time.ts';
 import { isPlainObject, readOptionalString, readRequiredString } from '../shared/numbers.ts';
 
 /**
@@ -83,8 +84,13 @@ export function mapSccInventoryResponse(payload: unknown): MapResult<DeviceInven
     if (connectivityState !== undefined) entry.connectivityState = connectivityState;
     const redundancyMode = readOptionalField('redundancyMode');
     if (redundancyMode !== undefined) entry.redundancyMode = redundancyMode;
-    const uidOnFmc = readOptionalField('uidOnFmc');
+    const uidOnFmc =
+      readUidOnFmc(rawDevice, uid, name, parseErrors) ?? readOptionalField('uidOnFmc');
     if (uidOnFmc !== undefined) entry.uidOnFmc = uidOnFmc;
+    const raVpnCertificateExpiresAt = readRaVpnCertificateExpiry(rawDevice, uid, name, parseErrors);
+    if (raVpnCertificateExpiresAt !== undefined) {
+      entry.raVpnCertificateExpiresAt = raVpnCertificateExpiresAt;
+    }
     const softwareVersion = readOptionalField('softwareVersion');
     if (softwareVersion !== undefined) entry.softwareVersion = softwareVersion;
     const serial = readOptionalField('serial');
@@ -109,6 +115,75 @@ export function mapSccInventoryResponse(payload: unknown): MapResult<DeviceInven
   }
 
   return { snapshots, parseErrors };
+}
+
+/**
+ * `deviceRecordOnFmc.uid` is preferred over the wire's deprecated top-level
+ * `uidOnFmc` (spec v1.23.0, DESIGN.md §4.6.4) — the two carry the same value
+ * on every live device. Returns `undefined` when the object or its `uid` is
+ * absent, so the caller falls back to `uidOnFmc`; a present-but-malformed
+ * `deviceRecordOnFmc` is reported and likewise falls back, since a bad new
+ * field must not take away the join key the old field still supplies.
+ */
+function readUidOnFmc(
+  rawDevice: Record<string, unknown>,
+  deviceUid: string,
+  deviceName: string,
+  parseErrors: ParseError[],
+): string | undefined {
+  const record = rawDevice.deviceRecordOnFmc;
+  if (record === undefined) {
+    return undefined;
+  }
+  if (!isPlainObject(record)) {
+    parseErrors.push({
+      deviceUid,
+      group: 'inventory',
+      message: `deviceRecordOnFmc on ${deviceName} is not an object`,
+    });
+    return undefined;
+  }
+  const recordUid = readOptionalString(record, 'uid');
+  if (!recordUid.ok) {
+    parseErrors.push({
+      deviceUid,
+      group: 'inventory',
+      message: `deviceRecordOnFmc.uid on ${deviceName} is not a string`,
+    });
+    return undefined;
+  }
+  return recordUid.value === undefined || recordUid.value.trim() === ''
+    ? undefined
+    : recordUid.value;
+}
+
+function readRaVpnCertificateExpiry(
+  rawDevice: Record<string, unknown>,
+  deviceUid: string,
+  deviceName: string,
+  parseErrors: ParseError[],
+): Date | undefined {
+  const raw = readOptionalString(rawDevice, 'raVpnCertificateExpiryDate');
+  if (!raw.ok) {
+    parseErrors.push({
+      deviceUid,
+      group: 'inventory',
+      message: `raVpnCertificateExpiryDate on ${deviceName} is not a string`,
+    });
+    return undefined;
+  }
+  if (raw.value === undefined) {
+    return undefined;
+  }
+  const parsed = parseRfc3339Timestamp(raw.value);
+  if (parsed === undefined) {
+    parseErrors.push({
+      deviceUid,
+      group: 'inventory',
+      message: `raVpnCertificateExpiryDate "${raw.value}" on ${deviceName} is not a recognized timestamp format`,
+    });
+  }
+  return parsed;
 }
 
 /** ftdHaInfo's two node slots, and the `node_type` label each maps to (§4.6.3's join-key fix). */

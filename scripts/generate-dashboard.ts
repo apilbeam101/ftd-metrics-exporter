@@ -23,6 +23,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { UNKNOWN_DEVICE_NAME } from '../src/backends/scc/map.ts';
 
 /** Datasource reference used by every panel and every query variable. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Grafana's own variable-interpolation syntax, not a JS template placeholder.
@@ -104,6 +105,34 @@ function namedInterfacesOnly(selector: string, condition: string): string {
 /** Standard device/job scoping applied to every device-level query. */
 const SCOPE = 'job=~"$job",instance=~"$instance",device_name=~"$device"';
 const SCOPE_IF = `${SCOPE},interface=~"$interface"`;
+/**
+ * Distinct-tunnel counts for the VPN stats. `ftd_s2s_tunnel_state` is a state
+ * set (one series per tunnel PER REPORTING DEVICE per state, exactly one of
+ * them 1), and a tunnel whose two ends are both managed is reported by both:
+ * a live fleet had 10 per-device tunnel reports but only 5 distinct
+ * `tunnel_id`s, every one reported from both ends. Counting series would
+ * therefore double-count, so everything below aggregates by `tunnel_id`.
+ * This also folds the identical series overlapping scrape targets produce.
+ *
+ * A tunnel is Down if ANY reporting end says down, Up only if EVERY reporting
+ * end says up (`min` over the up-state series), and Unknown otherwise, so
+ * up + down + unknown = configured. All four are real 0s, not empty, when
+ * tunnels exist (the state-set series are always present), and empty only
+ * when there are no tunnels at all -- which is what lets a healthy all-up
+ * fleet stop rendering as "No VPN data". Assumes `tunnel_id` is unique across
+ * the fleet, as it is in every live capture so far (an id shared by two
+ * devices has always had the same name and been the same tunnel's two ends).
+ * With a `$device` filter only the selected devices' ends are visible, so the
+ * state is judged from those ends alone.
+ */
+function tunnelSelector(state: 'up' | 'down'): string {
+  return `ftd_s2s_tunnel_state{${SCOPE},state="${state}"}`;
+}
+const TUNNELS_CONFIGURED = `count(max by (tunnel_id) (${tunnelSelector('up')}))`;
+const TUNNELS_UP = `sum(min by (tunnel_id) (${tunnelSelector('up')}))`;
+const TUNNELS_DOWN = `sum(max by (tunnel_id) (${tunnelSelector('down')}))`;
+const TUNNELS_UNKNOWN = `${TUNNELS_CONFIGURED} - ${TUNNELS_UP} - ${TUNNELS_DOWN}`;
+
 /** Exporter self-metrics carry no device labels. */
 const SCOPE_SELF = 'job=~"$job",instance=~"$instance"';
 
@@ -119,6 +148,8 @@ const SCOPE_SELF = 'job=~"$job",instance=~"$instance"';
 const NO_DATA = {
   ha: 'No HA data — expected unless these devices are in an HA pair (not a fault).',
   vpn: 'No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).',
+  ravpnCert:
+    'No RA VPN certificate data — expected unless a device is an RA VPN headend (SCC backend only; not a fault).',
   chassis:
     'No chassis data — expected on appliances such as the FTD 1010 (not a fault). Chassis-based platforms only.',
 } as const;
@@ -336,12 +367,8 @@ const row1: RowSpec = {
       type: 'stat',
       width: 2,
       height: 4,
-      description: `Site-to-site tunnels currently reporting state "down" — the number an operator actually wants at 3am. Empty rather than 0 when no VPN is configured at all.${EXPERIMENTAL}`,
-      targets: targets([
-        `count(ftd_s2s_tunnel_state{${SCOPE},state="down"} == 1)`,
-        'tunnels down',
-        { instant: true },
-      ]),
+      description: `Site-to-site tunnels currently reporting state "down" — the number an operator actually wants at 3am. Shows 0 when tunnels exist and none are down; empty only when no S2S VPN is configured at all.${EXPERIMENTAL}`,
+      targets: targets([TUNNELS_DOWN, 'tunnels down', { instant: true }]),
       defaults: {
         unit: 'short',
         noValue: NO_DATA.vpn,
@@ -1140,11 +1167,105 @@ const row6: RowSpec = {
       },
     },
     {
+      title: 'RA VPN certificate expiry',
+      type: 'stat',
+      width: 24,
+      height: 5,
+      description: `Time until the Secure Client (remote-access VPN) certificate on each RA VPN headend expires, from SCC device inventory (\`ftd_ravpn_certificate_expiry_timestamp_seconds\`). Red under 7 days or already expired (negative), orange under 30 days -- the same thresholds as the FtdRaVpnCertificate* alerts. Empty is expected unless a device is an RA VPN headend (SCC backend only) -- not a fault. This is a different certificate from the device-enrolled ones.`,
+      targets: targets([
+        `max by (device_uid, device_name) (ftd_ravpn_certificate_expiry_timestamp_seconds{${SCOPE}}) - time()`,
+        '{{device_name}}',
+        { instant: true },
+      ]),
+      defaults: {
+        unit: 's',
+        noValue: NO_DATA.ravpnCert,
+        thresholds: {
+          mode: 'absolute',
+          steps: [
+            { color: 'red', value: null },
+            { color: 'orange', value: 7 * 86400 },
+            { color: 'green', value: 30 * 86400 },
+          ],
+        },
+      },
+      options: {
+        colorMode: 'background',
+        graphMode: 'none',
+        reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
+      },
+    },
+    ...(
+      [
+        {
+          title: 'Tunnels configured',
+          expr: TUNNELS_CONFIGURED,
+          legend: 'configured',
+          color: 'blue',
+          description:
+            'Distinct site-to-site tunnels across the selected devices, whatever their state. A tunnel between two managed devices is one tunnel, not two. Empty only when no S2S VPN is configured at all.',
+        },
+        {
+          title: 'Tunnels up',
+          expr: TUNNELS_UP,
+          legend: 'up',
+          color: 'green',
+          description: 'Tunnels whose every reporting end currently says "up".',
+        },
+        {
+          title: 'Tunnels down',
+          expr: TUNNELS_DOWN,
+          legend: 'down',
+          color: 'red',
+          threshold: 1,
+          description:
+            'Tunnels where at least one reporting end says "down". 0 is the healthy value.',
+        },
+        {
+          title: 'Tunnels unknown',
+          expr: TUNNELS_UNKNOWN,
+          legend: 'unknown',
+          color: 'orange',
+          threshold: 1,
+          description:
+            'Tunnels with no end reporting down but at least one end whose state the exporter could not classify (upstream `UNKNOWN` or an unrecognized value). Not the same as down, but not known-good either.',
+        },
+      ] as const
+    ).map(
+      (stat): PanelSpec => ({
+        title: stat.title,
+        type: 'stat',
+        width: 6,
+        height: 4,
+        description: `${stat.description} Counts distinct tunnels (by tunnel id), so neither the two ends of one tunnel nor overlapping scrape targets double-count.${EXPERIMENTAL}`,
+        targets: targets([stat.expr, stat.legend, { instant: true }]),
+        defaults: {
+          unit: 'short',
+          noValue: NO_DATA.vpn,
+          thresholds: {
+            mode: 'absolute',
+            steps:
+              'threshold' in stat
+                ? [
+                    { color: 'green', value: null },
+                    { color: stat.color, value: stat.threshold },
+                  ]
+                : [{ color: stat.color, value: null }],
+          },
+        },
+        options: {
+          colorMode: 'background',
+          graphMode: 'none',
+          reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
+        },
+      }),
+    ),
+    {
       title: 'S2S tunnels not up',
       type: 'table',
-      width: 16,
-      height: 7,
-      description: `Filtered to non-up by default so the panel shows PROBLEMS rather than a wall of green (DESIGN.md §10.2). An empty table here is the good outcome — it means every tunnel is up, or no S2S VPN is configured. Remove the \`state!="up"\` filter to see all tunnels.${EXPERIMENTAL}`,
+      width: 12,
+      height: 8,
+      description: `Filtered to non-up by default so the panel shows PROBLEMS rather than a wall of green (DESIGN.md §10.2). One row per device end, so a tunnel down at both of its managed ends is listed twice (once per device). An empty table here is the good outcome — it means every tunnel is up, or no S2S VPN is configured. Remove the \`state!="up"\` filter to see all tunnels.${EXPERIMENTAL}`,
       targets: [
         {
           refId: 'A',
@@ -1213,32 +1334,97 @@ const row6: RowSpec = {
       options: { showHeader: true, footer: { show: false, reducer: ['sum'], fields: '' } },
     },
     {
-      title: 'Tunnels currently down',
-      type: 'stat',
-      width: 8,
-      height: 7,
-      description: `The number an operator actually wants at 3am (DESIGN.md §10.2).${EXPERIMENTAL}`,
-      targets: targets([
-        `count(ftd_s2s_tunnel_state{${SCOPE},state="down"} == 1)`,
-        'down',
-        { instant: true },
-      ]),
+      title: 'S2S tunnels per device',
+      type: 'table',
+      width: 12,
+      height: 8,
+      description: `One row per device with the tunnels it terminates: configured (the sum of the other three), up, down and unknown. Counted per device END: a tunnel between two managed devices appears on both devices' rows, so these rows can add up to more than the distinct-tunnel stats above. Only devices SCC can name are listed: the far end of a tunnel that SCC reports without a device name (shown as "<unknown>" elsewhere) is already counted on the named device at the other end, so a row for it would only repeat a tunnel listed here. That far end still counts toward the stats above and appears in "S2S tunnels not up" if it is the end that is down. Every device that reports any tunnel is listed, healthy or not -- the counterpart to "S2S tunnels not up", which lists only the problems. Down and unknown turn red/orange when above 0.${EXPERIMENTAL}`,
+      targets: [
+        {
+          refId: 'A',
+          // One target, every state: each series is already
+          // (device_uid, device_name, state) after the aggregation, so
+          // `joinByLabels` below pivots `state` into the up/down/unknown
+          // columns -- the same single-pivot construct "Per-device summary"
+          // uses with `__name__`, rather than four targets that would need
+          // their (identical) label sets joined on a name they don't have.
+          // The inner `max by` is the scrape-target-overlap fold; the outer
+          // `sum by` counts tunnels in each state.
+          expr: `sum by (device_uid, device_name, state) (max by (device_uid, device_name, tunnel_id, tunnel_name, state) (ftd_s2s_tunnel_state{${SCOPE},device_name!="${UNKNOWN_DEVICE_NAME}"}))`,
+          instant: true,
+        },
+      ],
+      transformations: [
+        { id: 'joinByLabels', options: { value: 'state', join: ['device_name', 'device_uid'] } },
+        {
+          id: 'calculateField',
+          options: {
+            mode: 'reduceRow',
+            reduce: { reducer: 'sum', include: ['up', 'down', 'unknown'] },
+            alias: 'Configured',
+          },
+        },
+        {
+          id: 'organize',
+          options: {
+            excludeByName: { Time: true, device_uid: true },
+            indexByName: { device_name: 0, Configured: 1, up: 2, down: 3, unknown: 4 },
+            renameByName: { device_name: 'Device', up: 'Up', down: 'Down', unknown: 'Unknown' },
+          },
+        },
+      ],
       defaults: {
-        unit: 'short',
+        // Grafana's default minimum column width is 150px, so five columns
+        // overflow a half-width panel and the last one (Unknown) is scrolled
+        // out of view -- invisible in a headless capture (no scrollbar), found
+        // only in a real non-headless browser. The count columns are narrow.
+        custom: {
+          align: 'auto',
+          cellOptions: { type: 'auto' },
+          filterable: true,
+          minWidth: 70,
+        },
         noValue: NO_DATA.vpn,
-        thresholds: {
-          mode: 'absolute',
-          steps: [
-            { color: 'green', value: null },
-            { color: 'red', value: 1 },
+      },
+      overrides: [
+        {
+          matcher: { id: 'byName', options: 'Device' },
+          properties: [{ id: 'custom.minWidth', value: 110 }],
+        },
+        {
+          matcher: { id: 'byName', options: 'Down' },
+          properties: [
+            { id: 'custom.cellOptions', value: { type: 'color-background' } },
+            {
+              id: 'thresholds',
+              value: {
+                mode: 'absolute',
+                steps: [
+                  { color: 'green', value: null },
+                  { color: 'red', value: 1 },
+                ],
+              },
+            },
           ],
         },
-      },
-      options: {
-        colorMode: 'background',
-        graphMode: 'none',
-        reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
-      },
+        {
+          matcher: { id: 'byName', options: 'Unknown' },
+          properties: [
+            { id: 'custom.cellOptions', value: { type: 'color-background' } },
+            {
+              id: 'thresholds',
+              value: {
+                mode: 'absolute',
+                steps: [
+                  { color: 'green', value: null },
+                  { color: 'orange', value: 1 },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      options: { showHeader: true, footer: { show: false, reducer: ['sum'], fields: '' } },
     },
   ],
 };

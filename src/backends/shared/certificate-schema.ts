@@ -10,7 +10,8 @@
  *
  * `caCertExpiryDate`/`identityCertExpiryDate` are the literal string `"-"`
  * when the paired `*CertificateStatus` is `"NOT_APPLICABLE"` (e.g. a
- * self-signed cert has no CA component) — confirmed on both live captures.
+ * self-signed cert has no CA component) or `"NOT_AVAILABLE"` (the component
+ * applies but its expiry could not be read) — see certificate-map.ts.
  */
 export interface EnrolledCertificateEntry {
   certificate?: { name?: string };

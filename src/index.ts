@@ -24,7 +24,7 @@ import { createRegistry } from './metrics/registry.ts';
 import { createSelfMetrics } from './metrics/self.ts';
 import { assertSupportedNodeVersion } from './node-version-check.ts';
 import { cacheAgeSecondsCollector, createMetricsCache } from './poller/cache.ts';
-import { createParseErrorTracker, createPoller } from './poller/poller.ts';
+import { createParseErrorTracker, createPoller, feedsHealthParseTracker } from './poller/poller.ts';
 import {
   createSelfMetricsRecorder,
   setBuildInfo,
@@ -171,8 +171,9 @@ async function main(): Promise<void> {
         // devices this feature exists to surface, does) resolve to zero
         // devices on the same cycle. Feeding inventory errors into the
         // same tracker would misclassify a healthy-but-empty health poll
-        // as a failure whenever inventory merely hiccuped.
-        if (error.group !== 'inventory') {
+        // as a failure whenever inventory merely hiccuped. The same holds
+        // for license and certificate errors (see feedsHealthParseTracker).
+        if (feedsHealthParseTracker(error)) {
           parseErrorTracker.record();
         }
         selfMetricsRecorder.onParseError(error);

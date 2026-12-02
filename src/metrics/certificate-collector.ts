@@ -51,8 +51,10 @@ export function renderCertificateMetrics(
       cert_type: entry.certType,
     };
 
-    metrics.expiryTimestampSeconds.set(base, entry.expiresAt.getTime() / 1000);
-    trackSet(metrics.expiryTimestampSeconds, base);
+    if (entry.expiresAt !== undefined) {
+      metrics.expiryTimestampSeconds.set(base, entry.expiresAt.getTime() / 1000);
+      trackSet(metrics.expiryTimestampSeconds, base);
+    }
 
     const statusResult = classifyCertificateStatus(entry.status);
     const statusLabels = { ...base, status: statusResult.label };

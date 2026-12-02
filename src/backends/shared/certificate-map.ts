@@ -21,6 +21,7 @@ export type CertificateDeviceLookup = (
 ) => { deviceUid: string; deviceName: string } | undefined;
 
 const NOT_APPLICABLE = 'NOT_APPLICABLE';
+const NOT_AVAILABLE = 'NOT_AVAILABLE';
 const NOT_APPLICABLE_SENTINEL = '-';
 
 interface ComponentField {
@@ -45,9 +46,12 @@ const COMPONENT_FIELDS: readonly ComponentField[] = [
  * components becomes its own entry when — and only when — that component's
  * status is present and not `NOT_APPLICABLE`; a `NOT_APPLICABLE` component
  * (confirmed live: paired with expiry `"-"`) is genuinely absent, not a
- * zero-value entry. A component whose status claims applicable but whose
- * expiry is the `"-"` sentinel (or vice versa) is a contradiction the live
- * data never produced — treated as a parse error, not guessed at.
+ * zero-value entry. A `NOT_AVAILABLE` component (also paired with `"-"`)
+ * applies but has no readable expiry: it becomes an entry with no
+ * `expiresAt`, never a placeholder date. Any other status paired with
+ * `"-"`, `NOT_AVAILABLE` paired with a real date, or a real status with
+ * `"-"` the other way round, is a contradiction the live data never
+ * produced — treated as a parse error, not guessed at.
  */
 export function mapDeviceCertificatesResponse(
   payload: unknown,
@@ -111,7 +115,7 @@ export function mapDeviceCertificatesResponse(
     // one. Without this check, the second `.set()` call in the collector
     // silently overwrites the first, dropping a real expiry with no
     // diagnostic (Opus review finding, 2026-08-14).
-    const seenKeys = new Set<string>();
+    const seenKeys = new Map<string, number>();
 
     for (const rawCert of enrolledCertificates) {
       if (!isPlainObject(rawCert)) {
@@ -162,44 +166,68 @@ export function mapDeviceCertificatesResponse(
           });
           continue;
         }
-        if (expiry.value === NOT_APPLICABLE_SENTINEL) {
+        const expiryUnreadable =
+          status.value === NOT_AVAILABLE && expiry.value === NOT_APPLICABLE_SENTINEL;
+        if (status.value === NOT_AVAILABLE && !expiryUnreadable) {
           parseErrors.push({
             deviceUid: device.deviceUid,
             group: 'certificate',
-            message: `${component.expiryField} on ${device.deviceName} is the "-" sentinel but ${component.statusField} is "${status.value}", not NOT_APPLICABLE`,
+            message: `${component.statusField} on ${device.deviceName} is NOT_AVAILABLE but ${component.expiryField} is "${expiry.value}", not the expected "-" sentinel`,
+          });
+          continue;
+        }
+        if (expiry.value === NOT_APPLICABLE_SENTINEL && !expiryUnreadable) {
+          parseErrors.push({
+            deviceUid: device.deviceUid,
+            group: 'certificate',
+            message: `${component.expiryField} on ${device.deviceName} is the "-" sentinel but ${component.statusField} is "${status.value}", not NOT_APPLICABLE or NOT_AVAILABLE`,
           });
           continue;
         }
 
-        const expiresAt = parseCertificateExpiry(expiry.value);
-        if (expiresAt === undefined) {
-          parseErrors.push({
-            deviceUid: device.deviceUid,
-            group: 'certificate',
-            message: `${component.expiryField} "${expiry.value}" on ${device.deviceName} is not a recognized timestamp format`,
-          });
-          continue;
+        let expiresAt: Date | undefined;
+        if (!expiryUnreadable) {
+          expiresAt = parseCertificateExpiry(expiry.value);
+          if (expiresAt === undefined) {
+            parseErrors.push({
+              deviceUid: device.deviceUid,
+              group: 'certificate',
+              message: `${component.expiryField} "${expiry.value}" on ${device.deviceName} is not a recognized timestamp format`,
+            });
+            continue;
+          }
         }
 
-        const key = `${component.type}:${resolvedCertName}`;
-        if (seenKeys.has(key)) {
-          parseErrors.push({
-            deviceUid: device.deviceUid,
-            group: 'certificate',
-            message: `${device.deviceName} has more than one enrolled certificate rendering to the same (cert_name="${resolvedCertName}", cert_type="${component.type}") label set — only the first is kept, later ones dropped to avoid a silent overwrite`,
-          });
-          continue;
-        }
-        seenKeys.add(key);
-
-        snapshots.push({
+        const entry: DeviceCertificateEntry = {
           deviceUid: device.deviceUid,
           deviceName: device.deviceName,
           certName: resolvedCertName,
           certType: component.type,
           status: status.value,
-          expiresAt,
-        });
+        };
+        if (expiresAt !== undefined) entry.expiresAt = expiresAt;
+
+        const key = `${component.type}:${resolvedCertName}`;
+        const keptAt = seenKeys.get(key);
+        if (keptAt !== undefined) {
+          // A readable expiry always beats an unreadable one for the same
+          // label set, in either order: the expiry series is the one thing an
+          // expiry alert can see, so letting a NOT_AVAILABLE sibling claim the
+          // key first would hide a real expiry (Opus review finding, 2026-12-02).
+          const kept = snapshots[keptAt];
+          const replacesUnreadable = kept?.expiresAt === undefined && entry.expiresAt !== undefined;
+          if (replacesUnreadable) {
+            snapshots[keptAt] = entry;
+          }
+          parseErrors.push({
+            deviceUid: device.deviceUid,
+            group: 'certificate',
+            message: `${device.deviceName} has more than one enrolled certificate rendering to the same (cert_name="${resolvedCertName}", cert_type="${component.type}") label set — only one is kept (${replacesUnreadable ? 'the one with a readable expiry' : 'the first'}), the other dropped to avoid a silent overwrite`,
+          });
+          continue;
+        }
+        seenKeys.set(key, snapshots.length);
+        snapshots.push(entry);
       }
     }
   }

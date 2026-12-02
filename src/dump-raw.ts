@@ -51,10 +51,12 @@ export interface DumpRawOptions {
   skipSanitize?: boolean;
   /**
    * Test hook: defaults to `createRealClock()`. Since a real SCC backend
-   * now always makes two requests per cycle (health/metrics, then a
-   * device-inventory refresh — DESIGN.md §4.6.1), a real clock's real 30s
-   * spacing floor (DESIGN.md §3.2.4) between them makes every SCC test
-   * here take 30+ real seconds unless a test injects a fake clock instead.
+   * makes several requests per cycle (health/metrics, one or more
+   * device-inventory pages, license, certificates — DESIGN.md §4.6), a real
+   * clock's real 30s spacing floor (DESIGN.md §3.2.4) between them makes
+   * every SCC test here take 30+ real seconds unless a test injects a fake
+   * clock instead. The same applies to a real `--dump-raw` run against a
+   * large fleet: each extra inventory page costs another floor interval.
    */
   clock?: Clock;
 }

@@ -52,8 +52,21 @@ function buildUrl(baseUrl: string, fmcUid: string, timeRange: TimeRange): string
   return `${prefix}${ENDPOINT_SUFFIX}/${encodeURIComponent(fmcUid)}/health/metrics?timeRange=${encodeURIComponent(timeRange)}`;
 }
 
-function buildInventoryUrl(baseUrl: string): string {
-  return `${trimTrailingSlash(baseUrl)}${INVENTORY_ENDPOINT_PATH}`;
+/** Spec v1.23.0: `limit` defaults to 50 and caps at 200. Without an explicit `limit` a tenant with more than 50 devices of any type silently loses the rest. */
+const INVENTORY_PAGE_LIMIT = 200;
+/** Hard stop on the paging loop (DESIGN.md §4.6.4) — 20 pages is 4000 devices, far past any real tenant, and each page costs a request against the 2/min floor. */
+const INVENTORY_MAX_PAGES = 20;
+
+function buildInventoryUrl(baseUrl: string, offset: number): string {
+  return `${trimTrailingSlash(baseUrl)}${INVENTORY_ENDPOINT_PATH}?limit=${INVENTORY_PAGE_LIMIT}&offset=${offset}`;
+}
+
+function readPageNumber(payload: unknown, key: 'count' | 'limit'): number | undefined {
+  if (!isPlainObject(payload)) {
+    return undefined;
+  }
+  const value = payload[key];
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 function buildLicenseUrl(baseUrl: string): string {
@@ -179,35 +192,127 @@ export function createSccAdapter(options: CreateSccAdapterOptions): SccHealthBac
     if (httpClient === undefined || guard === undefined || token === undefined) {
       return [];
     }
-    const response = await httpClient.get(buildInventoryUrl(options.baseUrl), {
-      endpoint: INVENTORY_ENDPOINT_PATH,
-      headers: { authorization: `Bearer ${token}` },
-      beforeAttempt: () => guard.wait(),
-      ...(options.onRawResponse !== undefined && { onRawResponse: options.onRawResponse }),
-    });
-
-    let payload: unknown;
-    try {
-      payload = JSON.parse(response.body);
-    } catch (cause) {
-      options.onParseError?.({
-        group: 'inventory',
-        message: `SCC device-inventory response body is not valid JSON: ${(cause as Error).message}`,
-      });
-      throw new Error('SCC device-inventory response body is not valid JSON');
-    }
-
-    const mapResult = mapSccInventoryResponse(payload);
-    for (const error of mapResult.parseErrors) {
+    // Paged: a page-N failure throws out of the whole refresh rather than
+    // returning the pages gathered so far, so `createSccDeviceInventory`
+    // keeps the previous complete list instead of banking a truncated one.
+    // End-of-list is judged by independent signals, not one (the same rule
+    // fmc/discovery.ts's pagination follows): a zero-item page, `offset`
+    // reaching the server's total `count`, a short page against the
+    // server-reported (or requested) `limit` when `count` is absent, and a
+    // page containing no device not already seen (a server ignoring
+    // `offset` would otherwise replay page one until `count` was reached).
+    const snapshots: DeviceInventoryEntry[] = [];
+    const seenUids = new Set<string>();
+    const seenRawUids = new Set<string>();
+    let parseErrorCount = 0;
+    const reportParseError = (error: ParseError): void => {
+      parseErrorCount += 1;
       options.onParseError?.(error);
+    };
+
+    let offset = 0;
+    for (let page = 0; page < INVENTORY_MAX_PAGES; page += 1) {
+      const response = await httpClient.get(buildInventoryUrl(options.baseUrl, offset), {
+        endpoint: INVENTORY_ENDPOINT_PATH,
+        headers: { authorization: `Bearer ${token}` },
+        beforeAttempt: () => guard.wait(),
+        ...(options.onRawResponse !== undefined && { onRawResponse: options.onRawResponse }),
+      });
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(response.body);
+      } catch (cause) {
+        reportParseError({
+          group: 'inventory',
+          message: `SCC device-inventory response body is not valid JSON: ${(cause as Error).message}`,
+        });
+        throw new Error('SCC device-inventory response body is not valid JSON');
+      }
+
+      const mapResult = mapSccInventoryResponse(payload);
+      for (const error of mapResult.parseErrors) {
+        reportParseError(error);
+      }
+
+      // A page that is not a usable listing fails the WHOLE refresh, on any
+      // page and not only the first. Otherwise a malformed page 2 would end
+      // the loop quietly (zero raw items looks like end-of-list) and page 1
+      // would be banked as the complete fleet.
+      const items =
+        isPlainObject(payload) && Array.isArray(payload.items) ? payload.items : undefined;
+      if (items === undefined) {
+        throw new Error(
+          `SCC device-inventory page ${page + 1} has no "items" array — treated as a failed refresh, not the end of the list`,
+        );
+      }
+      if (mapResult.snapshots.length === 0 && mapResult.parseErrors.length > 0) {
+        throw new Error(
+          `SCC device-inventory page ${page + 1} produced zero devices after ${mapResult.parseErrors.length} ` +
+            'parse error(s) recorded — treated as a failed refresh, not an empty page',
+        );
+      }
+
+      const rawItemCount = items.length;
+      let newRawItems = 0;
+      for (const item of items) {
+        const rawUid = isPlainObject(item) && typeof item.uid === 'string' ? item.uid : undefined;
+        if (rawUid === undefined || !seenRawUids.has(rawUid)) {
+          newRawItems += 1;
+        }
+        if (rawUid !== undefined) {
+          seenRawUids.add(rawUid);
+        }
+      }
+      for (const snapshot of mapResult.snapshots) {
+        if (!seenUids.has(snapshot.deviceUid)) {
+          seenUids.add(snapshot.deviceUid);
+          snapshots.push(snapshot);
+        }
+      }
+
+      offset += rawItemCount;
+      const total = readPageNumber(payload, 'count');
+      const reportedLimit = readPageNumber(payload, 'limit');
+      const pageSize =
+        reportedLimit !== undefined && reportedLimit > 0 ? reportedLimit : INVENTORY_PAGE_LIMIT;
+      const finished =
+        rawItemCount === 0 || (total !== undefined ? offset >= total : rawItemCount < pageSize);
+      if (finished) {
+        if (rawItemCount === 0 && total !== undefined && offset < total) {
+          reportParseError({
+            group: 'inventory',
+            message: `SCC device-inventory page ${page + 1} was empty but the server reported ${total} devices and only ${offset} were received — the device list may be truncated`,
+          });
+        }
+        break;
+      }
+      // Judged on ALL raw rows, not only FTDs: a server replaying a page of
+      // non-FTD rows is as non-advancing as one replaying FTDs, while a page
+      // of new non-FTD rows plus one repeated FTD is not a replay.
+      if (newRawItems === 0) {
+        reportParseError({
+          group: 'inventory',
+          message:
+            'SCC device-inventory page repeated devices already seen — the server is not honoring "offset"; stopped paging',
+        });
+        break;
+      }
+      if (page === INVENTORY_MAX_PAGES - 1) {
+        reportParseError({
+          group: 'inventory',
+          message: `SCC device-inventory paging stopped at the ${INVENTORY_MAX_PAGES}-page safety cap with more devices reported — the device list is truncated`,
+        });
+      }
     }
-    if (mapResult.snapshots.length === 0 && mapResult.parseErrors.length > 0) {
+
+    if (snapshots.length === 0 && parseErrorCount > 0) {
       throw new Error(
-        `SCC device-inventory produced zero devices after ${mapResult.parseErrors.length} ` +
+        `SCC device-inventory produced zero devices after ${parseErrorCount} ` +
           'parse error(s) recorded — treated as a failed refresh, not an empty inventory',
       );
     }
-    return mapResult.snapshots;
+    return snapshots;
   }
 
   /**
