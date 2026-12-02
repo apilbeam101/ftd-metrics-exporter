@@ -29,6 +29,12 @@ LABEL org.opencontainers.image.source="https://github.com/apilbeam101/ftd-metric
       org.opencontainers.image.title="ftd-metrics-exporter" \
       org.opencontainers.image.description="Prometheus exporter for Cisco FTD firewall health metrics (SCC/cdFMC and standalone on-prem FMC backends)"
 
+# Debian security fixes land here on the next image rebuild instead of waiting
+# for node:slim itself to be rebuilt upstream. apt/dpkg are deliberately kept.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 # The base image's package managers are needed only for this install, never
 # at runtime -- and npm's own bundled dependency tree carries CVEs of its own

@@ -23,10 +23,19 @@ on:
 
 permissions:
   contents: read
-  packages: write
-  id-token: write
-  attestations: write
-  artifact-metadata: write
+
+# Shared with release.yml so a tag push and this rebuild never write the
+# moving tags (major.minor, major, latest) at the same time. Queued, never
+# cancelled: a cancelled push could leave the moving tags half-updated. A
+# queued rebuild resolves "latest release" only once it starts, so it picks up
+# a release that landed while it waited. Neither workflow calls the other
+# (scan.yml, called below, declares no concurrency group), so this cannot
+# deadlock. GitHub keeps one pending run per group and a newer pending run
+# cancels an older one, so a rebuild arriving while a release is already
+# queued can cancel that release -- re-run the cancelled Release run.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/apilbeam101/ftd-metrics-exporter
@@ -35,6 +44,13 @@ jobs:
   rebuild:
     name: rebuild latest release from source, republish moving tags
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # OIDC for attestations
+      attestations: write # actions/attest-build-provenance
+      artifact-metadata: write # storage record created by actions/attest-build-provenance
     outputs:
       image-ref: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
     steps:
@@ -42,12 +58,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Follows GitHub Releases, not git tags: a tag whose release run failed
+      # verification (or was cancelled while queued) has no Release, so it is
+      # never rebuilt and pushed to :latest untested, and a pre-release tag
+      # (e.g. v0.5.0-rc.1, which sorts above v0.5.0 by tag name) is excluded.
       - name: Resolve latest release tag
         id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n1)
+          tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           if [ -z "$tag" ]; then
-            echo "No v*.*.* tags found -- nothing to rebuild yet." >&2
+            echo "No published GitHub Release found -- nothing to rebuild yet." >&2
             exit 1
           fi
           version=${tag#v}
@@ -62,7 +84,9 @@ jobs:
           echo "commit=$(git rev-parse "$tag^{commit}")" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the release tag's source (not main)
-        run: git checkout "${{ steps.latest.outputs.tag }}"
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: git checkout "$TAG"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -127,6 +151,28 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # SBOM, same as release.yml: the moving tags would otherwise lose the
+      # SBOM attestation every time a rebuild repoints them at a new digest.
+      # Generated against the pushed multi-arch index digest, so it covers
+      # whichever platform the action resolves (not necessarily both).
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          # The action would otherwise try to attach the SBOM to a GitHub Release for
+          # this tag, which this read-only job cannot (and need not) do.
+          upload-release-assets: false
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          predicate-type: https://spdx.dev/Document/v2.3
+          predicate-path: sbom.spdx.json
 
   scan:
     name: scan the rebuilt image

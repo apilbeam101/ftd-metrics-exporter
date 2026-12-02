@@ -24,9 +24,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
-  packages: read
-  issues: write
 
 env:
   IMAGE: ${{ inputs.image-ref || 'ghcr.io/apilbeam101/ftd-metrics-exporter:latest' }}
@@ -35,6 +32,12 @@ jobs:
   scan:
     name: trivy scan + SARIF upload
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -51,6 +54,10 @@ jobs:
       # resolved by a rebuild or a release, so counting it made the tracking
       # issue grow every month (143 -> 180 -> 210) while the fixable count
       # was 0. Both the SARIF and the issue count are now actionable-only.
+      #
+      # limit-severities-for-sarif: without it trivy ignores `severity` for
+      # SARIF output, so UNKNOWN/LOW/MEDIUM findings were uploaded to code
+      # scanning and inflated the result count the tracking issue is built on.
       - name: Scan image
         id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -60,6 +67,7 @@ jobs:
           output: trivy-results.sarif
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          limit-severities-for-sarif: true
           exit-code: "0" # report, don't fail the workflow -- this is a monitoring job, not a gate
           cache-dir: .trivy-cache
 
@@ -85,6 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COUNT: ${{ steps.count.outputs.count }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # gh issue create --label fails outright on a label that doesn't
           # exist yet, and nothing else in this repo creates it -- bootstrap
@@ -92,15 +101,14 @@ jobs:
           # assuming a maintainer created it by hand before the first run.
           gh label create base-image-cve --description "Base image CVE tracking (scan.yml)" --color b60205 --force
           existing=$(gh issue list --label base-image-cve --state open --json number --jq '.[0].number')
-          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           if [ "$COUNT" = "0" ]; then
             if [ -n "$existing" ]; then
-              gh issue close "$existing" --comment "Trivy found no fixable high/critical findings in \`$IMAGE\` on $(date -u +%Y-%m-%d). Closing. Workflow run: $run_url"
+              gh issue close "$existing" --comment "Trivy found no fixable high/critical findings in \`$IMAGE\` on $(date -u +%Y-%m-%d). Closing. Workflow run: $RUN_URL"
             fi
             exit 0
           fi
           title="Image scan: $COUNT fixable high/critical finding(s) in the published image"
-          body="Trivy found $COUNT fixable high/critical finding(s) in \`$IMAGE\` on $(date -u +%Y-%m-%d). See the Security tab for details, or the workflow run: $run_url
+          body="Trivy found $COUNT fixable high/critical finding(s) in \`$IMAGE\` on $(date -u +%Y-%m-%d). See the Security tab for details, or the workflow run: $RUN_URL
 
           Per SECURITY.md, base-image findings are addressed by the next monthly rebuild (or an out-of-band \`rebuild.yml\` dispatch if severe); a finding in an npm dependency needs a source release, since the rebuild reuses the release tag's lockfile."
           if [ -n "$existing" ]; then
