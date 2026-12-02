@@ -20,13 +20,13 @@ export function createCertificateMetrics(registry: Registry): CertificateMetrics
   return {
     expiryTimestampSeconds: new Gauge({
       name: 'ftd_certificate_expiry_timestamp_seconds',
-      help: 'Unix timestamp when this certificate component (cert_type: ca|identity) expires. Omitted entirely for a component reported NOT_APPLICABLE upstream (e.g. a self-signed certificate has no CA component) — genuinely absent, not zero.',
+      help: 'Unix timestamp when this certificate component (cert_type: ca|identity) expires. Omitted entirely for a component reported NOT_APPLICABLE upstream (e.g. a self-signed certificate has no CA component) — genuinely absent, not zero — and for a NOT_AVAILABLE component (expiry could not be read; see ftd_certificate_status_info{status="not_available"}).',
       labelNames: CERTIFICATE_LABELS,
       registers,
     }),
     statusInfo: new Gauge({
       name: 'ftd_certificate_status_info',
-      help: 'Always 1. Informational; status carries the raw upstream deployment/availability state (lowercased), or unknown. Same omission rule as ftd_certificate_expiry_timestamp_seconds for a NOT_APPLICABLE component.',
+      help: 'Always 1. Informational; status carries the raw upstream deployment/availability state (lowercased), or unknown. Omitted for a NOT_APPLICABLE component. status="not_available" marks a component whose expiry could not be read: it is the only series such a certificate has, so expiry-based alerts cannot see it.',
       labelNames: CERTIFICATE_STATUS_LABELS,
       registers,
     }),

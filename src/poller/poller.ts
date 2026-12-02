@@ -103,6 +103,25 @@ export interface ParseErrorTracker {
   consumeSinceLastCycle(): number;
 }
 
+/**
+ * Parse-error groups that belong to a separate upstream call (device
+ * inventory, license status, device certificates), each on its own cadence.
+ * They must never reach `ParseErrorTracker`: the tracker answers "did this
+ * cycle's HEALTH fetch resolve to zero devices only because parsing failed",
+ * so a certificate or license hiccup would otherwise turn a legitimately
+ * empty health poll (e.g. an all-unreachable fleet) into a reported failure.
+ */
+const NON_HEALTH_PARSE_ERROR_GROUPS: ReadonlySet<string> = new Set([
+  'inventory',
+  'license',
+  'certificate',
+]);
+
+/** Whether a `ParseError` should be `record()`ed on the health `ParseErrorTracker`. */
+export function feedsHealthParseTracker(error: { group: string }): boolean {
+  return !NON_HEALTH_PARSE_ERROR_GROUPS.has(error.group);
+}
+
 export function createParseErrorTracker(): ParseErrorTracker {
   let count = 0;
   return {

@@ -43,6 +43,7 @@ export interface DeviceInventoryMetrics {
   deviceConnectivityUp: Gauge<(typeof DEVICE_INVENTORY_LABELS)[number]>;
   deviceStatusInfo: Gauge<(typeof DEVICE_STATUS_LABELS)[number]>;
   deviceHaRoleInfo: Gauge<(typeof DEVICE_HA_ROLE_LABELS)[number]>;
+  raVpnCertificateExpiryTimestampSeconds: Gauge<(typeof DEVICE_INVENTORY_LABELS)[number]>;
 }
 
 /** Every gauge in `DeviceInventoryMetrics`, for reset-all/enumerate-all callers — mirrors device-metrics.ts's `allDeviceGauges`. */
@@ -76,6 +77,12 @@ export function createDeviceInventoryMetrics(registry: Registry): DeviceInventor
       name: 'ftd_device_ha_role_info',
       help: 'Always 1. Informational; from SCC device inventory, one series per HA node. role carries active/standby (lowercased), or unknown. Only present for devices in an HA pair. node_name distinguishes the two peer nodes, which otherwise share device_uid and device_name (DESIGN.md §14.14). node_type carries primary/secondary (lowercased) - the same vocabulary ftd_ha_node_info uses for its own node_type label, so the two can be joined on (device_uid, node_type) to relate a node role to its other health-metrics series.',
       labelNames: DEVICE_HA_ROLE_LABELS,
+      registers,
+    }),
+    raVpnCertificateExpiryTimestampSeconds: new Gauge({
+      name: 'ftd_ravpn_certificate_expiry_timestamp_seconds',
+      help: 'Unix timestamp when the Secure Client (remote-access VPN) certificate installed on this device expires, from SCC device inventory. Omitted entirely for a device that is not a RA VPN headend — genuinely absent, not zero. Distinct from ftd_certificate_expiry_timestamp_seconds (the device-enrolled certificates).',
+      labelNames: DEVICE_INVENTORY_LABELS,
       registers,
     }),
   };

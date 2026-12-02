@@ -16,5 +16,6 @@ export interface DeviceCertificateEntry {
   certType: CertificateComponentType;
   /** Raw upstream enum, e.g. "AVAILABLE". Recognition happens at render time (DESIGN.md §3.2.6). */
   status: string;
-  expiresAt: Date;
+  /** Absent only for a `NOT_AVAILABLE` component (paired upstream with the `"-"` sentinel): the certificate applies but its expiry could not be read. Never a placeholder date or zero. */
+  expiresAt?: Date;
 }

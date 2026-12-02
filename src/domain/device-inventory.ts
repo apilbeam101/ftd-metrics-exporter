@@ -26,9 +26,19 @@ export interface DeviceInventoryEntry {
    * are the same value here but not on FMC — see inventory-map.ts). Exists
    * solely so `certificate-map.ts` can join `/devices/certificates`' `id`
    * field back to a `deviceUid`/`deviceName` pair on the SCC backend; not
-   * used anywhere else. Absent if the field itself was missing.
+   * used anywhere else. Read from the wire's `deviceRecordOnFmc.uid` when
+   * present, falling back to its deprecated `uidOnFmc` (DESIGN.md §4.6.4).
+   * Absent if neither was present.
    */
   uidOnFmc?: string;
+  /**
+   * Expiry of the Secure Client (remote-access VPN) certificate installed on
+   * a RA VPN headend (DESIGN.md §4.6.4) — a different certificate from the
+   * enrolled device certificates in `certificate-status.ts`. Absent when the
+   * device is not a RA VPN headend (the field is omitted upstream) or the
+   * value was unparseable.
+   */
+  raVpnCertificateExpiresAt?: Date;
   /** Unbounded informational passthrough (DESIGN.md §4.6's "remaining fields" row, built in §4.6.3), same treatment as `interface_type`. Absent if the field itself was missing. */
   softwareVersion?: string;
   /** Unbounded informational passthrough. Absent if the field itself was missing. */

@@ -141,6 +141,14 @@ export function renderDeviceInventoryMetrics(
     recordUnrecognized('ftd_device_status_info', licenseStatusResult);
     recordUnrecognized('ftd_device_status_info', complianceStatusResult);
 
+    if (device.raVpnCertificateExpiresAt !== undefined) {
+      metrics.raVpnCertificateExpiryTimestampSeconds.set(
+        d,
+        device.raVpnCertificateExpiresAt.getTime() / 1000,
+      );
+      trackSet(metrics.raVpnCertificateExpiryTimestampSeconds, d);
+    }
+
     for (const node of device.haNodes ?? []) {
       const roleResult = classifyOptionalInfoEnum(node.role, classifyHaRole);
       // node.nodeType is mapper-assigned from which ftdHaInfo key the node

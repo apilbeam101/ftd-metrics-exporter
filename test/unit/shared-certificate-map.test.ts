@@ -54,7 +54,7 @@ test('mapDeviceCertificatesResponse: the live FMC shape (2026-08-14) maps ca+ide
   assert.equal(testCert?.deviceUid, 'device-uid-1');
   assert.equal(testCert?.deviceName, 'ftd-01');
   assert.equal(testCert?.status, 'AVAILABLE');
-  assert.equal(testCert?.expiresAt.toISOString(), '2028-01-13T14:15:00.000Z');
+  assert.equal(testCert?.expiresAt?.toISOString(), '2028-01-13T14:15:00.000Z');
 });
 
 test('mapDeviceCertificatesResponse: a certificate with both ca and identity AVAILABLE produces two entries', () => {
@@ -81,8 +81,8 @@ test('mapDeviceCertificatesResponse: a certificate with both ca and identity AVA
   assert.equal(result.snapshots.length, 2);
   const ca = result.snapshots.find((entry) => entry.certType === 'ca');
   const identity = result.snapshots.find((entry) => entry.certType === 'identity');
-  assert.equal(ca?.expiresAt.toISOString(), '2027-12-16T11:46:00.000Z');
-  assert.equal(identity?.expiresAt.toISOString(), '2026-12-13T15:14:00.000Z');
+  assert.equal(ca?.expiresAt?.toISOString(), '2027-12-16T11:46:00.000Z');
+  assert.equal(identity?.expiresAt?.toISOString(), '2026-12-13T15:14:00.000Z');
 });
 
 test('mapDeviceCertificatesResponse: an unknown wire id (inventory/discovery has not resolved it yet) is skipped with a parse error, not fatal', () => {
@@ -243,7 +243,7 @@ test('mapDeviceCertificatesResponse: two enrolled certificates sharing a (cert_n
     lookup,
   );
   assert.equal(result.snapshots.length, 1, 'only the first of the colliding pair is kept');
-  assert.equal(result.snapshots[0]?.expiresAt.toISOString(), '2030-01-01T00:00:00.000Z');
+  assert.equal(result.snapshots[0]?.expiresAt?.toISOString(), '2030-01-01T00:00:00.000Z');
   assert.equal(result.parseErrors.length, 1);
   assert.match(result.parseErrors[0]?.message ?? '', /same .*label set/);
 });

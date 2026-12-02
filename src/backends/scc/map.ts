@@ -13,20 +13,25 @@ import { mapInterfaceEntry, SCC_INTERFACE_STATUS_FIELDS } from '../shared/interf
 import { isPlainObject, readRequiredString } from '../shared/numbers.ts';
 import { parseSccTimestamp } from './time.ts';
 
+/** `device_name` rendered for a health entry whose `deviceName` is absent or empty (DESIGN.md §4.6.4). */
+export const UNKNOWN_DEVICE_NAME = '<unknown>';
+
 /**
  * Pure mapper: `SccHealthMetricsResponse` (an untyped JSON array from the
  * wire) → `DeviceHealthSnapshot[]`, plus diagnostics as data rather than
  * side effects (DESIGN.md §3.2.6 — this keeps the function exhaustively
  * testable against fixtures with no network, clock, or logger involved).
  *
- * Per-device isolation: a device whose root fields (deviceUid/deviceName)
- * are broken is skipped entirely; a device with one broken group still
- * yields a snapshot with its other groups intact (DESIGN.md §2.5 —
- * "partial success is a success").
+ * Per-device isolation: a device whose root fields are broken (a missing
+ * deviceUid, or a deviceName of the wrong type) is skipped entirely; a device
+ * with one broken group still yields a snapshot with its other groups intact
+ * (DESIGN.md §2.5 — "partial success is a success"). An absent or empty
+ * deviceName is not broken: see UNKNOWN_DEVICE_NAME.
  */
 export function mapSccResponse(payload: unknown): MapResult<DeviceHealthSnapshot> {
   const snapshots: DeviceHealthSnapshot[] = [];
   const parseErrors: ParseError[] = [];
+  const seenIdentities = new Set<string>();
 
   if (!Array.isArray(payload)) {
     parseErrors.push({ group: 'root', message: 'SCC health/metrics response is not an array' });
@@ -40,16 +45,45 @@ export function mapSccResponse(payload: unknown): MapResult<DeviceHealthSnapshot
     }
 
     const deviceUid = readRequiredString(rawDevice, 'deviceUid');
-    const deviceName = readRequiredString(rawDevice, 'deviceName');
-    if (!deviceUid.ok || !deviceName.ok) {
-      parseErrors.push({ group: 'root', message: 'device entry missing deviceUid/deviceName' });
+    if (!deviceUid.ok) {
+      parseErrors.push({ group: 'root', message: 'device entry missing deviceUid' });
+      continue;
+    }
+    // An absent, empty or whitespace-only deviceName is not malformed: SCC can
+    // return tunnel-only health entries with a valid deviceUid and no name
+    // that it cannot resolve to any device elsewhere (DESIGN.md §4.6.4).
+    // Dropping them hid real tunnels from every count; they are reported under
+    // a placeholder name instead. A name of the wrong *type* is still a parse
+    // error.
+    const rawName = rawDevice.deviceName;
+    if (rawName !== undefined && typeof rawName !== 'string') {
+      parseErrors.push({
+        deviceUid: deviceUid.value,
+        group: 'root',
+        message: 'device entry has a non-string deviceName',
+      });
       continue;
     }
 
     const snapshot: DeviceHealthSnapshot = {
       deviceUid: deviceUid.value,
-      deviceName: deviceName.value,
+      deviceName: rawName === undefined || rawName.trim() === '' ? UNKNOWN_DEVICE_NAME : rawName,
     };
+
+    // Two entries with the same (deviceUid, deviceName) render to one label
+    // set, so the later would silently overwrite the earlier. HA peers share a
+    // deviceUid but differ by name, so they are not affected; two nameless
+    // entries sharing a uid are (they would both become "<unknown>").
+    const identityKey = JSON.stringify([snapshot.deviceUid, snapshot.deviceName]);
+    if (seenIdentities.has(identityKey)) {
+      parseErrors.push({
+        deviceUid: snapshot.deviceUid,
+        group: 'root',
+        message: `duplicate health entry for ${snapshot.deviceName} with the same deviceUid — dropped, kept the first`,
+      });
+      continue;
+    }
+    seenIdentities.add(identityKey);
 
     if (typeof rawDevice.startTime === 'string') {
       const parsed = parseSccTimestamp(rawDevice.startTime);

@@ -1,16 +1,42 @@
 # Changelog
 
-All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows SemVer, where metric names, metric labels, and environment variable names are the project's versioned public API — not the TypeScript types.
+All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows SemVer, where metric names, metric labels, and environment variable names are the project's versioned public API — not the TypeScript types. `Added`/`Changed`/`Fixed` describe the application itself; vulnerability fixes to the shipped image or dependencies go under `Security`, and changes to CI, the release pipeline, and other repository processes go under `CI`.
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- A `SIGTERM`/`SIGINT` arriving just as the metrics port binds now runs the graceful shutdown (exit 0) instead of killing the process outright. Signal handlers are now installed before the server starts, not after.
+- `ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid,device_name}` (SCC): expiry of the Secure Client certificate on remote-access VPN headends, from the device inventory the exporter already polls. Absent for devices that are not RA VPN headends. Dashboard: a new "RA VPN certificate expiry" panel. Alerts: `FtdRaVpnCertificateExpiringSoon` (under 30 days, warning) and `FtdRaVpnCertificateExpiryImminent` (under 7 days or expired, critical).
+- Dashboard, VPN row: "Tunnels configured / up / down / unknown" stats counting distinct tunnels (a tunnel between two managed devices is one tunnel, not two; down if either end is down, up only if every end is up), and an "S2S tunnels per device" table with per-device-end counts for identified devices.
 
 ### Changed
 
-- CI: the monthly image rebuild smoke-tests the image (`--version` and baked-in commit) before republishing the moving tags, records the release tag's commit rather than `main`'s, and is scanned by digest straight after. Image scans now report fixable high/critical findings only, and close the tracking issue when clean; an independent mid-month scan of `latest` remains as the backstop.
+- `ftd_certificate_status_info` gains a `status="not_available"` value (a certificate component that applies but whose expiry could not be read, seen on PKCS12 enrollments). It carries no `ftd_certificate_expiry_timestamp_seconds` series. Previously each such component raised a certificate parse error on every poll and was not exported.
+- `interface_type` recognizes `Internal-Control` and `Internal-Data` (seen on hardware appliances); they no longer increment `ftd_exporter_unknown_enum_total` on every poll.
+- SCC health entries with an absent, empty or whitespace-only `deviceName` (tunnel-only entries that SCC cannot resolve to any device) are now reported with `device_name="<unknown>"` instead of being dropped as a parse error on every poll, so their tunnels are counted. Two entries with an identical `(deviceUid, deviceName)` now keep the first and report the rest as a parse error instead of silently overwriting each other.
+
+### Fixed
+
+- SCC device inventory is now paged (`limit=200`, following `offset`/`count`). It previously sent no `limit`, so Cisco's default of 50 applied: a tenant with more than 50 devices of any type silently lost the rest from every inventory-derived series and from the certificate join. A malformed or failing page on any page keeps the previous complete list rather than banking a truncated one.
+- SCC certificate join key: reads `deviceRecordOnFmc.uid`, falling back to the now-deprecated `uidOnFmc`.
+- Two enrolled certificates colliding on one `(cert_name, cert_type)` label set now keep the one with a readable expiry rather than whichever came first.
+- Dashboard: "S2S tunnels down" (overview) showed "No VPN data" instead of 0 whenever tunnels existed but none were down, so a healthy VPN fleet looked identical to one with no VPN. It now returns a real 0.
+- A `SIGTERM`/`SIGINT` arriving just as the metrics port binds now runs the graceful shutdown (exit 0) instead of killing the process outright. Signal handlers are now installed before the server starts, not after.
+
+### Security
+
+- The runtime image applies Debian security updates (`apt-get upgrade`) at build time, so fixes no longer wait for the `node:slim` base to be rebuilt upstream. This closes the open `libzstd1`, `login.defs` and `passwd` findings in images built from the first release that includes it; the monthly rebuild builds the latest release's own source, so earlier releases are unaffected.
+
+### CI
+
+- Workflows follow least privilege: top-level `contents: read` with write scopes only on the jobs that need them, a timeout on every job, and no `${{ }}` expressions inside `run:` scripts.
+- `release.yml` and `rebuild.yml` share a concurrency group so a tag push and the monthly rebuild never write the moving tags concurrently.
+- The monthly rebuild follows the latest published GitHub Release rather than the highest git tag, so a tag whose release failed verification or was cancelled is never rebuilt and pushed to `latest`, and pre-release tags are ignored. It now also generates and attests an SBOM, as release builds already did.
+- The CHANGELOG-section check runs before the image is built and pushed, not after, matches the version literally, and prints its error message.
+- Trivy SARIF uploads and the tracking-issue count are limited to HIGH and CRITICAL findings. The monthly rebuild smoke-tests the image (`--version` and baked-in commit) before republishing the moving tags, records the release tag's commit rather than `main`'s, and is scanned by digest straight after; an independent mid-month scan of `latest` remains as the backstop.
+- `npm run pack:check` (the package-allowlist tripwire) runs on every pull request.
+- A monthly full-history gitleaks scan (`secrets.yml`). CodeQL default setup is enabled for the repository. SECURITY.md describes how the project looks for problems, and what provenance moving tags carry.
+- `alerts/ftd-health.test.yaml` gains `promql_expr_test` cases for the dashboard's tunnel-count expressions, generated from the dashboard and guarded against drift by a unit test.
 
 ## [0.4.3] - 2026-10-26
 

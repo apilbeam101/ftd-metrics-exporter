@@ -264,7 +264,7 @@ If the host answers but doesn't behave like FMC (wrong product, wrong port, a pr
 
 ## "I don't have hardware to test chassis/HA/VPN metrics, but I want to help"
 
-Chassis, HA, and RA/S2S VPN groups are marked experimental (see [README's Experimental metric groups](../README.md#experimental-metric-groups)) because their field names come from Cisco's documentation only and have never been observed populated with real data on either backend. If you have access to chassis-based hardware, an HA pair, RA VPN, or S2S VPN tunnels, you can help close this gap without writing any code:
+Chassis, HA, and RA/S2S VPN groups are marked experimental (see [README's Experimental metric groups](../README.md#experimental-metric-groups)) because their field names come from Cisco's documentation and, while now observed populated on SCC, have not yet been observed populated with real data on standalone FMC. If you have access to chassis-based hardware, an HA pair, RA VPN, or S2S VPN tunnels, you can help close this gap without writing any code:
 
 1. Run `node dist/index.js --dump-raw` against your own FMC or SCC tenant. This performs one real poll cycle and writes sanitized raw upstream JSON to stdout only — see [CONTRIBUTING.md's fixture-contribution workflow](../CONTRIBUTING.md#contributing-sanitized-fixtures-fmc-schema-unknowns) for the full procedure.
 2. Review the output yourself before sharing — sanitization covers credential-shaped values and UUID/IPv4-shaped substrings, but not every possible sensitive field (device names, hostnames, tunnel names are common candidates worth double-checking).

@@ -19,7 +19,8 @@ export type PsuStatus = 'UP' | 'DOWN';
 /**
  * Interface-type values confirmed live (DESIGN.md §4.3/Appendix B):
  * `Ethernet`, `Management`, `SubInterface` (SCC, 2026-08-11 FTDv/subinterface
- * capture); `GigabitEthernet` is documented on FMC but not yet live-verified.
+ * capture); `GigabitEthernet`, `Internal-Control`, `Internal-Data` (SCC,
+ * on hardware appliances).
  * Unlike every other enum here, this is purely informational, not a state
  * signal, and its rendered label is the versioned public API (DESIGN.md
  * §13) — see `classifyInterfaceType` in enum-render.ts: an unrecognized
@@ -31,6 +32,8 @@ export const KNOWN_INTERFACE_TYPE_VALUES: readonly string[] = [
   'Management',
   'SubInterface',
   'GigabitEthernet',
+  'Internal-Control',
+  'Internal-Data',
 ];
 
 /**
@@ -124,11 +127,16 @@ export const LICENSE_AUTH_STATUS_VALUES: readonly LicenseAuthStatus[] = [
  * Per-component certificate status (DESIGN.md §4.6.2). `NOT_APPLICABLE` is
  * deliberately excluded — `certificate-map.ts` filters that state out before
  * a `DeviceCertificateEntry` is ever produced (DESIGN.md §4.8's absent-not-
- * zero rule), so it never reaches this classifier. `AVAILABLE` is the only
- * value confirmed live so far.
+ * zero rule), so it never reaches this classifier. `NOT_AVAILABLE` is the
+ * opposite case and IS included: the component applies but its expiry could
+ * not be read (confirmed live, on PKCS12 enrollments), which is a monitoring blind spot an operator wants to see, not a
+ * component that does not exist.
  */
-export type CertificateStatus = 'AVAILABLE';
-export const CERTIFICATE_STATUS_VALUES: readonly CertificateStatus[] = ['AVAILABLE'];
+export type CertificateStatus = 'AVAILABLE' | 'NOT_AVAILABLE';
+export const CERTIFICATE_STATUS_VALUES: readonly CertificateStatus[] = [
+  'AVAILABLE',
+  'NOT_AVAILABLE',
+];
 
 /**
  * Lowercases an upstream enum value for use as a rendered label value

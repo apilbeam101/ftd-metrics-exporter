@@ -156,7 +156,7 @@ test("FmcAdapter (license/certificates): full happy path — license populates, 
     assert.equal(certs[0]?.deviceUid, deviceId);
     assert.equal(certs[0]?.deviceName, 'ftd1.emealab.local');
     assert.equal(certs[0]?.certType, 'identity');
-    assert.equal(certs[0]?.expiresAt.toISOString(), '2034-04-28T07:32:00.000Z');
+    assert.equal(certs[0]?.expiresAt?.toISOString(), '2034-04-28T07:32:00.000Z');
   } finally {
     await adapter.close();
     await h.close();

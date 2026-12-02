@@ -661,7 +661,7 @@
           "values": false
         }
       },
-      "description": "Site-to-site tunnels currently reporting state \"down\" — the number an operator actually wants at 3am. Empty rather than 0 when no VPN is configured at all.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "description": "Site-to-site tunnels currently reporting state \"down\" — the number an operator actually wants at 3am. Shows 0 when tunnels exist and none are down; empty only when no S2S VPN is configured at all.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
       "targets": [
         {
           "datasource": {
@@ -669,7 +669,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "refId": "A",
-          "expr": "count(ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"down\"} == 1)",
+          "expr": "sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"down\"}))",
           "legendFormat": "tunnels down",
           "instant": true,
           "range": false,
@@ -2238,6 +2238,312 @@
     },
     {
       "id": 34,
+      "type": "stat",
+      "title": "RA VPN certificate expiry",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 83
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "s",
+          "noValue": "No RA VPN certificate data — expected unless a device is an RA VPN headend (SCC backend only; not a fault).",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 604800
+              },
+              {
+                "color": "green",
+                "value": 2592000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Time until the Secure Client (remote-access VPN) certificate on each RA VPN headend expires, from SCC device inventory (`ftd_ravpn_certificate_expiry_timestamp_seconds`). Red under 7 days or already expired (negative), orange under 30 days -- the same thresholds as the FtdRaVpnCertificate* alerts. Empty is expected unless a device is an RA VPN headend (SCC backend only) -- not a fault. This is a different certificate from the device-enrolled ones.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "max by (device_uid, device_name) (ftd_ravpn_certificate_expiry_timestamp_seconds{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\"}) - time()",
+          "legendFormat": "{{device_name}}",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "type": "stat",
+      "title": "Tunnels configured",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 88
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Distinct site-to-site tunnels across the selected devices, whatever their state. A tunnel between two managed devices is one tunnel, not two. Empty only when no S2S VPN is configured at all. Counts distinct tunnels (by tunnel id), so neither the two ends of one tunnel nor overlapping scrape targets double-count.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"up\"}))",
+          "legendFormat": "configured",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "type": "stat",
+      "title": "Tunnels up",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 88
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Tunnels whose every reporting end currently says \"up\". Counts distinct tunnels (by tunnel id), so neither the two ends of one tunnel nor overlapping scrape targets double-count.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"up\"}))",
+          "legendFormat": "up",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "type": "stat",
+      "title": "Tunnels down",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 88
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Tunnels where at least one reporting end says \"down\". 0 is the healthy value. Counts distinct tunnels (by tunnel id), so neither the two ends of one tunnel nor overlapping scrape targets double-count.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"down\"}))",
+          "legendFormat": "down",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "stat",
+      "title": "Tunnels unknown",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 88
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Tunnels with no end reporting down but at least one end whose state the exporter could not classify (upstream `UNKNOWN` or an unrecognized value). Not the same as down, but not known-good either. Counts distinct tunnels (by tunnel id), so neither the two ends of one tunnel nor overlapping scrape targets double-count.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "count(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"up\"})) - sum(min by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"up\"})) - sum(max by (tunnel_id) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"down\"}))",
+          "legendFormat": "unknown",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "id": 39,
       "type": "table",
       "title": "S2S tunnels not up",
       "datasource": {
@@ -2245,10 +2551,10 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "h": 7,
-        "w": 16,
+        "h": 8,
+        "w": 12,
         "x": 0,
-        "y": 83
+        "y": 92
       },
       "fieldConfig": {
         "defaults": {
@@ -2306,7 +2612,7 @@
           "fields": ""
         }
       },
-      "description": "Filtered to non-up by default so the panel shows PROBLEMS rather than a wall of green (DESIGN.md §10.2). An empty table here is the good outcome — it means every tunnel is up, or no S2S VPN is configured. Remove the `state!=\"up\"` filter to see all tunnels.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "description": "Filtered to non-up by default so the panel shows PROBLEMS rather than a wall of green (DESIGN.md §10.2). One row per device end, so a tunnel down at both of its managed ends is listed twice (once per device). An empty table here is the good outcome — it means every tunnel is up, or no S2S VPN is configured. Remove the `state!=\"up\"` filter to see all tunnels.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
       "transformations": [
         {
           "id": "labelsToFields",
@@ -2354,52 +2660,166 @@
       ]
     },
     {
-      "id": 35,
-      "type": "stat",
-      "title": "Tunnels currently down",
+      "id": 40,
+      "type": "table",
+      "title": "S2S tunnels per device",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "h": 7,
-        "w": 8,
-        "x": 16,
-        "y": 83
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 92
       },
       "fieldConfig": {
         "defaults": {
-          "custom": {},
-          "unit": "short",
-          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault).",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "minWidth": 70
+          },
+          "noValue": "No VPN data — expected unless RA VPN or site-to-site VPN is configured (not a fault)."
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Device"
+            },
+            "properties": [
               {
-                "color": "green",
-                "value": null
+                "id": "custom.minWidth",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Down"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
               },
               {
-                "color": "red",
-                "value": 1
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
               }
             ]
           }
-        },
-        "overrides": []
+        ]
       },
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
+        "showHeader": true,
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
           ],
-          "fields": "",
-          "values": false
+          "fields": ""
         }
       },
-      "description": "The number an operator actually wants at 3am (DESIGN.md §10.2).\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "description": "One row per device with the tunnels it terminates: configured (the sum of the other three), up, down and unknown. Counted per device END: a tunnel between two managed devices appears on both devices' rows, so these rows can add up to more than the distinct-tunnel stats above. Only devices SCC can name are listed: the far end of a tunnel that SCC reports without a device name (shown as \"<unknown>\" elsewhere) is already counted on the named device at the other end, so a row for it would only repeat a tunnel listed here. That far end still counts toward the stats above and appears in \"S2S tunnels not up\" if it is the end that is down. Every device that reports any tunnel is listed, healthy or not -- the counterpart to \"S2S tunnels not up\", which lists only the problems. Down and unknown turn red/orange when above 0.\n\n**Experimental in v1.** The upstream field mapping behind this panel is validated against synthetic data only (DESIGN.md §13/§14.1) — treat unexpected values as a possible mapping bug and please report them with a `--dump-raw` capture.",
+      "transformations": [
+        {
+          "id": "joinByLabels",
+          "options": {
+            "value": "state",
+            "join": [
+              "device_name",
+              "device_uid"
+            ]
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "up",
+                "down",
+                "unknown"
+              ]
+            },
+            "alias": "Configured"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "device_uid": true
+            },
+            "indexByName": {
+              "device_name": 0,
+              "Configured": 1,
+              "up": 2,
+              "down": 3,
+              "unknown": 4
+            },
+            "renameByName": {
+              "device_name": "Device",
+              "up": "Up",
+              "down": "Down",
+              "unknown": "Unknown"
+            }
+          }
+        }
+      ],
       "targets": [
         {
           "datasource": {
@@ -2407,8 +2827,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "refId": "A",
-          "expr": "count(ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",state=\"down\"} == 1)",
-          "legendFormat": "down",
+          "expr": "sum by (device_uid, device_name, state) (max by (device_uid, device_name, tunnel_id, tunnel_name, state) (ftd_s2s_tunnel_state{job=~\"$job\",instance=~\"$instance\",device_name=~\"$device\",device_name!=\"<unknown>\"}))",
           "instant": true,
           "range": false,
           "editorMode": "code"
@@ -2416,7 +2835,7 @@
       ]
     },
     {
-      "id": 36,
+      "id": 41,
       "type": "row",
       "title": "Chassis (conditional — chassis-based platforms only, empty on appliances)",
       "collapsed": false,
@@ -2424,12 +2843,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 90
+        "y": 100
       },
       "panels": []
     },
     {
-      "id": 37,
+      "id": 42,
       "type": "timeseries",
       "title": "Fan speed",
       "datasource": {
@@ -2440,7 +2859,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 91
+        "y": 101
       },
       "fieldConfig": {
         "defaults": {
@@ -2487,7 +2906,7 @@
       ]
     },
     {
-      "id": 38,
+      "id": 43,
       "type": "stat",
       "title": "PSU status",
       "datasource": {
@@ -2498,7 +2917,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 91
+        "y": 101
       },
       "fieldConfig": {
         "defaults": {
@@ -2595,7 +3014,7 @@
       ]
     },
     {
-      "id": 39,
+      "id": 44,
       "type": "row",
       "title": "Data freshness and exporter diagnostics",
       "collapsed": false,
@@ -2603,12 +3022,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 98
+        "y": 108
       },
       "panels": []
     },
     {
-      "id": 40,
+      "id": 45,
       "type": "timeseries",
       "title": "Per-device data staleness",
       "datasource": {
@@ -2619,7 +3038,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 99
+        "y": 109
       },
       "fieldConfig": {
         "defaults": {
@@ -2681,7 +3100,7 @@
       ]
     },
     {
-      "id": 41,
+      "id": 46,
       "type": "timeseries",
       "title": "Poll duration",
       "datasource": {
@@ -2692,7 +3111,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 99
+        "y": 109
       },
       "fieldConfig": {
         "defaults": {
@@ -2751,7 +3170,7 @@
       ]
     },
     {
-      "id": 42,
+      "id": 47,
       "type": "timeseries",
       "title": "Poll errors by reason",
       "datasource": {
@@ -2762,7 +3181,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 107
+        "y": 117
       },
       "fieldConfig": {
         "defaults": {
@@ -2808,7 +3227,7 @@
       ]
     },
     {
-      "id": 43,
+      "id": 48,
       "type": "timeseries",
       "title": "Upstream request rate by status code",
       "datasource": {
@@ -2819,7 +3238,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 107
+        "y": 117
       },
       "fieldConfig": {
         "defaults": {
@@ -2864,7 +3283,7 @@
       ]
     },
     {
-      "id": 44,
+      "id": 49,
       "type": "stat",
       "title": "Exporter diagnostics",
       "datasource": {
@@ -2875,7 +3294,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 107
+        "y": 117
       },
       "fieldConfig": {
         "defaults": {
@@ -3048,7 +3467,7 @@
       ]
     },
     {
-      "id": 45,
+      "id": 50,
       "type": "table",
       "title": "Exporter build info",
       "datasource": {
@@ -3059,7 +3478,7 @@
         "h": 5,
         "w": 24,
         "x": 0,
-        "y": 114
+        "y": 124
       },
       "fieldConfig": {
         "defaults": {
