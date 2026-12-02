@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
 ### Added
 
 - `ftd_ravpn_certificate_expiry_timestamp_seconds{device_uid,device_name}` (SCC): expiry of the Secure Client certificate on remote-access VPN headends, from the device inventory the exporter already polls. Absent for devices that are not RA VPN headends. Dashboard: a new "RA VPN certificate expiry" panel. Alerts: `FtdRaVpnCertificateExpiringSoon` (under 30 days, warning) and `FtdRaVpnCertificateExpiryImminent` (under 7 days or expired, critical).
@@ -141,7 +143,8 @@ Pre-1.0 (`0.x`) — see [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) f
 
 - Chassis, HA, and RA VPN/S2S VPN metric groups on both backends — field names may change in a minor release until validated against real hardware/configurations.
 
-[Unreleased]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/apilbeam101/ftd-metrics-exporter/compare/v0.4.0...v0.4.1
