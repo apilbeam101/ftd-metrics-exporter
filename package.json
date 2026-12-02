@@ -29,6 +29,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "pack:check": "node --experimental-strip-types scripts/check-pack-allowlist.ts",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "node --experimental-strip-types --test \"test/unit/**/*.test.ts\"",
     "test:integration": "node --experimental-strip-types --expose-gc --test \"test/integration/**/*.test.ts\""
