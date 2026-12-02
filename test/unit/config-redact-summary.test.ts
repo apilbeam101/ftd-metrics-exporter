@@ -72,7 +72,10 @@ test('redaction: FMC summary does not contain the FMC_PASSWORD value', () => {
 
 test('redaction: non-secret fields are visible in the summary (it is not entirely blanked)', () => {
   const summary = formatConfigSummary(sccConfig());
-  assert.ok(summary.includes('https://api.eu.security.cisco.com/firewall'));
+  // Whole-line match, not a substring: the base URL must be the setting's value, not merely
+  // somewhere in the text.
+  const lines = summary.split('\n').map((line) => line.trim());
+  assert.ok(lines.includes('SCC_BASE_URL: https://api.eu.security.cisco.com/firewall'));
   assert.ok(summary.includes('00000000-0000-0000-0000-000000000000'));
   assert.ok(summary.includes('10049'));
 });

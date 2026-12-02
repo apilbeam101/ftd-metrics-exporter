@@ -275,7 +275,7 @@ test('legacy hostname https://edge.eu.cdo.cisco.com/api/rest -> warning, still s
     // base URL is an opaque prefix -- preserved verbatim, not rewritten.
     assert.equal(result.config.backend.baseUrl, 'https://edge.eu.cdo.cisco.com/api/rest');
   }
-  assert.ok(result.warnings.some((w) => w.message.includes('edge.eu.cdo.cisco.com')));
+  assert.ok(result.warnings.some((w) => /\bedge\.eu\.cdo\.cisco\.com\b/.test(w.message)));
   assert.ok(result.warnings.some((w) => /deprecated/i.test(w.message)));
 });
 
